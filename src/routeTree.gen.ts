@@ -28,6 +28,7 @@ import { Route as SettingsAppearanceRouteImport } from './routes/settings.appear
 import { Route as SettingsBackupRouteImport } from './routes/settings.backup'
 import { Route as SettingsMaintenanceRouteImport } from './routes/settings.maintenance'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings.notifications'
+import { Route as SettingsPlexRouteImport } from './routes/settings.plex'
 import { Route as SettingsSyncRouteImport } from './routes/settings.sync'
 import { Route as StudioIdRouteImport } from './routes/studio.$id'
 import { Route as TvIdRouteImport } from './routes/tv.$id'
@@ -137,6 +138,11 @@ const SettingsNotificationsRoute = SettingsNotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsPlexRoute = SettingsPlexRouteImport.update({
+  id: '/plex',
+  path: '/plex',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsSyncRoute = SettingsSyncRouteImport.update({
   id: '/sync',
   path: '/sync',
@@ -224,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/settings/backup': typeof SettingsBackupRoute
   '/settings/maintenance': typeof SettingsMaintenanceRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
+  '/settings/plex': typeof SettingsPlexRoute
   '/settings/sync': typeof SettingsSyncRoute
   '/studio/$id': typeof StudioIdRoute
   '/tv/$id': typeof TvIdRouteWithChildren
@@ -257,6 +264,7 @@ export interface FileRoutesByTo {
   '/settings/backup': typeof SettingsBackupRoute
   '/settings/maintenance': typeof SettingsMaintenanceRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
+  '/settings/plex': typeof SettingsPlexRoute
   '/settings/sync': typeof SettingsSyncRoute
   '/studio/$id': typeof StudioIdRoute
   '/tv/$id': typeof TvIdRouteWithChildren
@@ -292,6 +300,7 @@ export interface FileRoutesById {
   '/settings/backup': typeof SettingsBackupRoute
   '/settings/maintenance': typeof SettingsMaintenanceRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
+  '/settings/plex': typeof SettingsPlexRoute
   '/settings/sync': typeof SettingsSyncRoute
   '/studio/$id': typeof StudioIdRoute
   '/tv/$id': typeof TvIdRouteWithChildren
@@ -328,6 +337,7 @@ export interface FileRouteTypes {
     | '/settings/backup'
     | '/settings/maintenance'
     | '/settings/notifications'
+    | '/settings/plex'
     | '/settings/sync'
     | '/studio/$id'
     | '/tv/$id'
@@ -361,6 +371,7 @@ export interface FileRouteTypes {
     | '/settings/backup'
     | '/settings/maintenance'
     | '/settings/notifications'
+    | '/settings/plex'
     | '/settings/sync'
     | '/studio/$id'
     | '/tv/$id'
@@ -395,6 +406,7 @@ export interface FileRouteTypes {
     | '/settings/backup'
     | '/settings/maintenance'
     | '/settings/notifications'
+    | '/settings/plex'
     | '/settings/sync'
     | '/studio/$id'
     | '/tv/$id'
@@ -573,6 +585,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsNotificationsRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/plex': {
+      id: '/settings/plex'
+      path: '/plex'
+      fullPath: '/settings/plex'
+      preLoaderRoute: typeof SettingsPlexRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/sync': {
       id: '/settings/sync'
       path: '/sync'
@@ -673,6 +692,7 @@ interface SettingsRouteChildren {
   SettingsBackupRoute: typeof SettingsBackupRoute
   SettingsMaintenanceRoute: typeof SettingsMaintenanceRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
+  SettingsPlexRoute: typeof SettingsPlexRoute
   SettingsSyncRoute: typeof SettingsSyncRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
 }
@@ -683,6 +703,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsBackupRoute: SettingsBackupRoute,
   SettingsMaintenanceRoute: SettingsMaintenanceRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
+  SettingsPlexRoute: SettingsPlexRoute,
   SettingsSyncRoute: SettingsSyncRoute,
   SettingsIndexRoute: SettingsIndexRoute,
 }

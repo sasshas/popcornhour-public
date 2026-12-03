@@ -8,7 +8,7 @@ import { logError } from "@/server/redact.server";
 import { json, refuseUnlessToken, tmdbTitle } from "@/server/public-api.server";
 
 /**
- * Lets another app on the LAN (Ultrahour, the disc tracker) put a title on one of these lists, take it off, or ask
+ * Lets another app on the LAN (Steelbook, the disc tracker) put a title on one of these lists, take it off, or ask
  * whether it is on it, without a sign-in cookie:
  *
  *   GET    /api/public/lists/<listId>/items?mediaType=movie&tmdbId=<id>  -> { list: { id, name }, onList }
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/api/public/lists/$listId/items")({
     handlers: {
       GET: ({ request, params }) =>
         guarded(request, params.listId, (list) => {
-          // No tmdbId: everything on the list (Ultrahour badges its whole vault grid from one call).
+          // No tmdbId: everything on the list (Steelbook badges its whole vault grid from one call).
           if (!new URL(request.url).searchParams.has("tmdbId")) {
             const items = lists.listItemKeys(USER_ID, list.id).map((key) => {
               const [mediaType, id] = key.split(":");

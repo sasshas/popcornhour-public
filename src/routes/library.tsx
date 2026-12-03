@@ -25,7 +25,7 @@ import {
 import { FilterButton, FiltersSheet, genreCounts, pickedGenresLabel, withGenres } from "@/components/media/FiltersSheet";
 import { useRegion } from "@/hooks/use-region";
 import { listLibrary } from "@/lib/library.functions";
-import { getMoviesAvailability } from "@/lib/tmdb.functions";
+import { availabilityRefetch, getMoviesAvailability } from "@/lib/tmdb.functions";
 import { useAuth } from "@/hooks/use-auth";
 import { img } from "@/lib/tmdb";
 import { APP_SCROLL_SELECTOR } from "@/lib/use-scroll-hide";
@@ -45,6 +45,7 @@ import {
   upcomingBadge,
   upcomingDateSort,
   upcomingDates,
+  type Availability,
 } from "@/lib/upcoming";
 import { ReleaseDateBadge, type ReleaseKind } from "@/components/media/ReleaseDateBadge";
 
@@ -380,11 +381,15 @@ function LibraryPage() {
     queryFn: () => fetchAvail({ data: { ids: movieIdsNeedingAvail } }),
     enabled: movieIdsNeedingAvail.length > 0,
     staleTime: 1000 * 60 * 30,
+    // Old answers come back at once (no "Loading…" after a long time away) while the server looks them up again;
+    // the page asks again until the new ones are in, so a film that has come out moves from Upcoming on its own.
+    refetchInterval: availabilityRefetch,
   });
 
   const availMap = useMemo(() => {
-    const m = new Map<number, { available: boolean; digitalDate: string | null; cinemaDate: string | null }>();
-    for (const a of availQuery.data ?? []) m.set(a.tmdbId, { available: a.available, digitalDate: a.digitalDate, cinemaDate: a.cinemaDate });
+    const m = new Map<number, Availability>();
+    for (const a of availQuery.data ?? [])
+      m.set(a.tmdbId, { available: a.available, digitalDate: a.digitalDate, cinemaDate: a.cinemaDate, homeSince: a.homeSince });
     return m;
   }, [availQuery.data]);
 

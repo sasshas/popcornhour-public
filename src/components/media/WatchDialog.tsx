@@ -37,10 +37,12 @@ type Props = {
   releaseDate?: string | null;
   /** A movie's US digital (streaming / rent / buy) release date, for the "Streaming date" pill. */
   streamingDate?: string | null;
+  /** Leave out the stars (marking a whole season, where one rating would not belong to any episode). */
+  hideRating?: boolean;
   onValidate: (result: WatchDialogResult) => void;
 };
 
-export function WatchDialog({ open, onOpenChange, title, initialRating, releaseDate, streamingDate, onValidate }: Props) {
+export function WatchDialog({ open, onOpenChange, title, initialRating, releaseDate, streamingDate, hideRating, onValidate }: Props) {
   const now = useMemo(() => new Date(), [open]);
   const init = toLocalInput(now);
   const [date, setDate] = useState(init.date);
@@ -96,7 +98,7 @@ export function WatchDialog({ open, onOpenChange, title, initialRating, releaseD
           <DialogTitle className="text-center text-xl">{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-5 pt-2">
-          <RatingPicker value={rating} onChange={setRating} allowClear tone="gold" />
+          {!hideRating && <RatingPicker value={rating} onChange={setRating} allowClear tone="gold" />}
 
           <div className={`space-y-3 transition-opacity ${unknown ? "opacity-40" : ""}`}>
             <label className="flex items-center gap-3">

@@ -222,12 +222,40 @@ async function matchWtsEntry(e: { slug: string; details: { title: string; year: 
 const WTS_HOME_TTL_MS = 3 * 60 * 60 * 1000;
 let wtsHome: { at: number; dates: Map<number, string> } | null = null;
 let wtsHomeBuilding: Promise<Map<number, string>> | null = null;
+/**
+ * What whentostream's own page says about each film's home release (by TMDB id), from the same build as wtsHome:
+ * the rent/buy (VOD) date and the subscription streaming (SVOD) date, each with the service it names, if any.
+ */
+type WtsHomeInfo = { vodDate: string | null; vodPlatform: string | null; svodDate: string | null; svodPlatform: string | null };
+let wtsHomeInfo = new Map<number, WtsHomeInfo>();
+
+/** A service name worth showing: not a generic word for a home release ("Digital", "VOD", "On Demand"...). */
+export function serviceName(s: string | null | undefined): string | null {
+  const t = s?.replace(/\s+/g, " ").trim();
+  if (!t || t.length > 40) return null;
+  if (/^(digital( release| hd)?|(p|t|s|a)?vod|premium (vod|video on demand)|video on demand|on demand|streaming|home (video|release|entertainment)|dvd|blu-?ray|4k|uhd|physical|rental|rent|buy|purchase|ppv|pay[- ]per[- ]view|tv|television|web|online|internet|n\/?a|tba|tbd)$/i.test(t)) return null;
+  return t;
+}
+
+/**
+ * Is a TMDB digital-release note about renting/buying or about a streaming service? "PVOD", "iTunes", "Amazon" =
+ * rent; "SVOD", "Netflix", "Shudder" = stream; blank or "Digital" = not known.
+ */
+function noteKind(note: string | null | undefined): "rent" | "stream" | null {
+  const t = note?.trim() ?? "";
+  if (!t) return null;
+  if (/^(p|t)?vod$|premium|video on demand|on demand|\brent|\bbuy|purchase|ppv|pay[- ]per[- ]view|itunes|apple tv(?!\s*\+)|google play|vudu|fandango|microsoft|youtube movies|amazon(?! prime)/i.test(t)) return "rent";
+  if (/^svod$|streaming/i.test(t) || serviceName(t)) return "stream";
+  return null;
+}
 
 async function buildWtsHomeDates(): Promise<{ dates: Map<number, string>; complete: boolean }> {
   const { getWtsMonth, mapLimit } = await import("@/server/whentostream.server");
   const now = new Date();
   const dates = new Map<number, string>();
+  const info = new Map<number, WtsHomeInfo>();
   let complete = true;
+  const isDay = (x: string | null | undefined): x is string => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x);
   for (const step of [-1, 0, 1]) {
     const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + step, 1));
     const entries = await getWtsMonth("streaming", m.getUTCFullYear(), m.getUTCMonth() + 1);
@@ -238,20 +266,28 @@ async function buildWtsHomeDates(): Promise<{ dates: Map<number, string>; comple
     }
     const bySlug = new Map<string, { entry: (typeof entries)[number]; date: string }>();
     for (const e of entries) {
-      const date = [e.day, e.details?.vodDate, e.details?.svodDate]
-        .filter((d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d))
-        .sort()[0];
+      const date = [e.day, e.details?.vodDate, e.details?.svodDate].filter(isDay).sort()[0];
       if (!date) continue;
       const had = bySlug.get(e.slug);
-      if (!had || date < had.date) bySlug.set(e.slug, { entry: had?.entry ?? e, date });
+      if (!had || date < had.date) bySlug.set(e.slug, { entry: had?.entry.details ? had.entry : e, date });
     }
     await mapLimit([...bySlug.values()], 6, async ({ entry, date }) => {
       const match = await matchWtsEntry(entry);
       if (!match) return;
       const had = dates.get(match.id);
       if (!had || date < had) dates.set(match.id, date);
+      const d = entry.details;
+      if (d && !info.has(match.id)) {
+        info.set(match.id, {
+          vodDate: isDay(d.vodDate) ? d.vodDate : null,
+          vodPlatform: serviceName(d.vodPlatform),
+          svodDate: isDay(d.svodDate) ? d.svodDate : null,
+          svodPlatform: serviceName(d.svodPlatform),
+        });
+      }
     });
   }
+  wtsHomeInfo = info;
   return { dates, complete };
 }
 
@@ -451,14 +487,16 @@ export const getTV = createServerFn({ method: "GET" })
 
 /** One person on a cast page: who they play and, for a show, in how many episodes. */
 export type CastEntry = { id: number; name: string; profile_path: string | null; character: string; episodes?: number };
+/** One job by one person on a cast & crew page (someone with two jobs comes twice; the page groups them). */
+export type CrewEntry = { id: number; name: string; profile_path: string | null; department: string; job: string };
 
 /**
- * A show's whole cast, from every season (the show page's `credits` only has the latest season's regulars), in
- * TMDB's order (most episodes first). Someone who played several parts has them joined with " / ".
+ * A show's whole cast and crew, from every season (the show page's `credits` only has the latest season's
+ * regulars), in TMDB's order (most episodes first). Someone who played several parts has them joined with " / ".
  */
 export const getTVCast = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ id: z.number().int().positive() }).parse(d))
-  .handler(async ({ data }): Promise<CastEntry[]> => {
+  .handler(async ({ data }): Promise<{ cast: CastEntry[]; crew: CrewEntry[] }> => {
     const res = await tmdb<{
       cast?: {
         id: number;
@@ -467,14 +505,32 @@ export const getTVCast = createServerFn({ method: "GET" })
         roles?: { character?: string; episode_count?: number }[];
         total_episode_count?: number;
       }[];
+      crew?: {
+        id: number;
+        name: string;
+        profile_path: string | null;
+        department?: string;
+        jobs?: { job?: string }[];
+      }[];
     }>(`/tv/${data.id}/aggregate_credits`);
-    return (res.cast ?? []).map((c) => ({
-      id: c.id,
-      name: c.name,
-      profile_path: c.profile_path,
-      character: [...new Set((c.roles ?? []).map((r) => r.character?.trim() ?? "").filter(Boolean))].join(" / "),
-      episodes: c.total_episode_count,
-    }));
+    return {
+      cast: (res.cast ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        profile_path: c.profile_path,
+        character: [...new Set((c.roles ?? []).map((r) => r.character?.trim() ?? "").filter(Boolean))].join(" / "),
+        episodes: c.total_episode_count,
+      })),
+      crew: (res.crew ?? []).flatMap((c) =>
+        (c.jobs?.length ? c.jobs : [{ job: "" }]).map((j) => ({
+          id: c.id,
+          name: c.name,
+          profile_path: c.profile_path,
+          department: c.department ?? "Crew",
+          job: j.job ?? "",
+        })),
+      ),
+    };
   });
 
 export const getWatchProviders = createServerFn({ method: "GET" })
@@ -482,13 +538,37 @@ export const getWatchProviders = createServerFn({ method: "GET" })
     z.object({
       mediaType: z.enum(["movie", "tv"]),
       id: z.number().int().positive(),
+      /** The streaming country shown: for a new movie TMDB has nothing for yet, filled from JustWatch. */
+      region: z.string().regex(/^[A-Z]{2}$/).optional(),
     }).parse(d),
   )
   .handler(async ({ data }) => {
-    const res = await tmdb<{ results: Record<string, ProviderRegion> }>(
-      `/${data.mediaType}/${data.id}/watch/providers`,
+    if (data.mediaType !== "movie" || !data.region) {
+      const res = await tmdb<{ results: Record<string, ProviderRegion> }>(
+        `/${data.mediaType}/${data.id}/watch/providers`,
+      );
+      return res.results ?? {};
+    }
+    // Movies: the same list, plus the release date, which decides whether an empty list is worth asking JustWatch
+    // about (TMDB lags it by up to a day; see justwatch.server.ts). The digital date saved by getMoviesAvailability
+    // counts too, for a film that was in cinemas weeks before it came home.
+    const res = await tmdb<{ release_date?: string; "watch/providers"?: { results?: Record<string, ProviderRegion> } }>(
+      `/movie/${data.id}`,
+      { append_to_response: "watch/providers" },
     );
-    return res.results ?? {};
+    const results = { ...(res["watch/providers"]?.results ?? {}) };
+    const here = results[data.region];
+    const empty = ![here?.flatrate, here?.rent, here?.buy, here?.free, here?.ads].some((l) => !!l?.length);
+    if (empty) {
+      const { getCachedEntry } = await import("@/server/tmdb-cache.server");
+      const saved = getCachedEntry<AvailabilityAnswer>(availKeyOf(data.id))?.value;
+      if (isNewReleaseDate(res.release_date) || isNewReleaseDate(saved?.digitalDate) || isNewReleaseDate(saved?.cinemaDate)) {
+        const { getJustWatchOffers } = await import("@/server/justwatch.server");
+        const jw = await getJustWatchOffers(data.id, data.region);
+        if (jw) results[data.region] = { ...here, ...jw };
+      }
+    }
+    return results;
   });
 
 type Provider = { provider_id: number; provider_name: string; logo_path: string | null; display_priority?: number };
@@ -923,7 +1003,7 @@ type ProvidersResponse = { results: Record<string, ProviderRegion> };
 type ReleaseDatesResponse = {
   results: {
     iso_3166_1: string;
-    release_dates: { type: number; release_date: string }[];
+    release_dates: { type: number; release_date: string; note?: string }[];
   }[];
 };
 
@@ -931,8 +1011,37 @@ export type MovieAvailability = {
   tmdbId: number;
   available: boolean;
   digitalDate: string | null;
+  /**
+   * What the digital date is: "rent" (to rent or buy: PVOD/VOD), "stream" (on a subscription service) or null when
+   * the sources do not say. From the note on TMDB's digital release date, else whentostream's VOD / SVOD dates.
+   * Answers saved before these fields were kept have none of them until they are looked up again.
+   */
+  digitalKind?: "rent" | "stream" | null;
+  /** The streaming service of a "stream" digital date ("Shudder", "Netflix"), when named. */
+  digitalService?: string | null;
+  /**
+   * A subscription streaming date later than the digital date (a film out to rent first, streaming later), from
+   * whentostream, with its service when named. Null while whentostream has it as TBA.
+   */
+  streamDate?: string | null;
+  streamService?: string | null;
   cinemaDate: string | null;
+  /**
+   * The day (YYYY-MM-DD, server time) this app first saw the movie watchable at home while TMDB had no digital date:
+   * the saved answer before said not available, the new one says available. Only set in that case; the sorts use it
+   * as the streaming date (src/lib/upcoming.ts).
+   */
+  homeSince?: string | null;
+  /** This is an old answer and a new one is being looked up: ask again in a few seconds. */
+  refreshing?: boolean;
 };
+
+/**
+ * `refetchInterval` for an availability query: while any answer in it is an old one being looked up again, ask again
+ * every 4 seconds (the new answers come in batches of 20); otherwise not at all.
+ */
+export const availabilityRefetch = (q: { state: { data?: MovieAvailability[] } }): number | false =>
+  q.state.data?.some((a) => a.refreshing) ? 4000 : false;
 
 export type TmdbScore = {
   mediaType: "movie" | "tv";
@@ -976,6 +1085,11 @@ function availabilityTtl(a: { available: boolean; digitalDate: string | null }, 
   if (a.available || !a.digitalDate) return AVAILABILITY_TTL_MS;
   const d = Date.parse(a.digitalDate);
   return d <= now + DAY_MS && d >= now - 7 * DAY_MS ? AVAILABILITY_SOON_TTL_MS : AVAILABILITY_TTL_MS;
+}
+/** A date from a week back to a day ahead (as isNewRelease in justwatch.server.ts): TMDB may still lag JustWatch. */
+function isNewReleaseDate(date: string | null | undefined, now = Date.now()): boolean {
+  const d = date ? Date.parse(date) : NaN;
+  return !Number.isNaN(d) && d >= now - 7 * DAY_MS && d <= now + DAY_MS;
 }
 /** With no digital date known, how long after the US cinema release a buy-only listing still counts as a pre-order. */
 const PREORDER_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -1125,81 +1239,222 @@ export const getShowsLastAired = createServerFn({ method: "POST" })
     return out;
   });
 
+type AvailabilityAnswer = Omit<MovieAvailability, "tmdbId" | "refreshing">;
+// "avail4": answers saved under older names counted (some) pre-orders as available, and "avail" had no cinema date,
+// so they are not reused.
+const availKeyOf = (id: number) => `avail4:movie:${id}`;
+
 /**
- * For a batch of movie IDs, determine US digital availability.
+ * Whether the digital date is to rent/buy or to stream (and on what), and any later streaming date. TMDB's note on
+ * that day's digital release decides first; whentostream's own page fills in what it leaves open (only once its
+ * calendars have been read; this never waits for them). The hourly refresh picks up a streaming date or service
+ * as soon as either source adds it.
+ */
+function homeKinds(
+  id: number,
+  digitalDate: string | null,
+  usDates: { type: number; release_date: string; note?: string }[],
+): Pick<MovieAvailability, "digitalKind" | "digitalService" | "streamDate" | "streamService"> {
+  const day = digitalDate?.slice(0, 10) ?? null;
+  const notes = day
+    ? usDates.filter((r) => r.type === 4 && r.release_date?.slice(0, 10) === day).map((r) => r.note)
+    : [];
+  let kind = notes.map(noteKind).find((k) => !!k) ?? null;
+  let service = kind === "stream" ? (notes.map(serviceName).find((n) => !!n) ?? null) : null;
+  const w = wtsHome ? wtsHomeInfo.get(id) : undefined;
+  if (day && w) {
+    if (w.svodDate === day && kind !== "rent") {
+      kind = "stream";
+      service ??= w.svodPlatform;
+    } else if (!kind && w.vodDate === day) kind = "rent";
+  }
+  const later = w?.svodDate && (!day || w.svodDate > day) ? w.svodDate : null;
+  return {
+    digitalKind: kind,
+    digitalService: kind === "stream" ? service : null,
+    streamDate: later,
+    streamService: later ? w!.svodPlatform : null,
+  };
+}
+
+/**
+ * One movie's US availability, asked of TMDB (and whentostream for a new film with no digital date).
  * available = US has any flatrate/rent/buy/free/ads provider today, except a buy-only listing that is a pre-order
  * (the digital date is still ahead or, with none, the US cinema release is less than 30 days old or still ahead).
  * digitalDate = earliest US Type 4 (digital) release date, if known.
  * cinemaDate = earliest US Type 3 (theatrical) release date, else Type 2 (limited theatrical), if known.
- * Cached for 6 hours. A title whose lookup fails is reported unavailable and NOT cached, so the next
- * request tries again.
+ * `complete` is false for a half-answer (release dates failed, or whentostream still being read), which is never
+ * cached. Null when TMDB did not answer.
+ */
+async function lookUpAvailability(id: number): Promise<{ answer: AvailabilityAnswer; complete: boolean } | null> {
+  try {
+    let releasesOk = true;
+    const [providers, releases] = await Promise.all([
+      tmdb<ProvidersResponse>(`/movie/${id}/watch/providers`),
+      tmdb<ReleaseDatesResponse>(`/movie/${id}/release_dates`).catch(() => {
+        releasesOk = false;
+        return { results: [] } as ReleaseDatesResponse;
+      }),
+    ]);
+    let us = providers.results?.["US"];
+    const usDates = releases.results?.find((r) => r.iso_3166_1 === "US")?.release_dates ?? [];
+    const earliest = (type: number) =>
+      usDates
+        .filter((r) => r.type === type && r.release_date)
+        .map((r) => r.release_date)
+        .sort()[0] ?? null;
+    let digitalDate: string | null = earliest(4);
+    const cinemaDate = earliest(3) ?? earliest(2); // the wide release; a limited one only when there is no wide one
+    // TMDB lags JustWatch by up to a day: for a film whose digital (or, with none, cinema) date is in the last week,
+    // an empty TMDB list is filled from JustWatch itself (see justwatch.server.ts).
+    const tmdbEmpty = ![us?.flatrate, us?.rent, us?.buy, us?.free, us?.ads].some((l) => !!l?.length);
+    if (tmdbEmpty && isNewReleaseDate(digitalDate ?? cinemaDate)) {
+      const { getJustWatchOffers } = await import("@/server/justwatch.server");
+      const jw = await getJustWatchOffers(id, "US");
+      if (jw) us = { ...us, ...jw };
+    }
+    // JustWatch lists pre-orders under "buy", so a film that is only up for buying before its digital release cannot
+    // be watched yet. With no digital date known, a buy-only listing within PREORDER_WINDOW_MS of the US cinema
+    // release (or before it) is taken as a pre-order too: films rarely go on sale at home that soon. Streaming,
+    // rental or free listings still count, since those can be watched now.
+    const watchNow = [us?.flatrate, us?.rent, us?.free, us?.ads].some((l) => !!l?.length);
+    // No US digital date on TMDB and nothing to watch yet: whentostream's date, for a film from this year or last
+    // year (or with no date at all). If its calendars are still being read, the answer is not cached.
+    let wtsPending = false;
+    if (!digitalDate && !watchNow) {
+      const anyDate = (releases.results ?? []).flatMap((r) => r.release_dates.map((d) => d.release_date)).sort()[0];
+      const year = anyDate ? Number(anyDate.slice(0, 4)) : null;
+      if (!year || year >= new Date().getFullYear() - 1) {
+        const wts = await getWtsHomeDates(8000);
+        if (wts) digitalDate = wts.get(id) ?? null;
+        else wtsPending = true;
+      }
+    }
+    const home = homeKinds(id, digitalDate, usDates);
+    const preOrder =
+      !!us?.buy?.length &&
+      !watchNow &&
+      (digitalDate
+        ? Date.parse(digitalDate) > Date.now()
+        : !!cinemaDate && Date.now() < Date.parse(cinemaDate) + PREORDER_WINDOW_MS);
+    const available = watchNow || (!!us?.buy?.length && !preOrder);
+    return { answer: { available, digitalDate, ...home, cinemaDate }, complete: releasesOk && !wtsPending };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A new answer with `homeSince` filled in (see MovieAvailability): kept from the saved answer, or today when the saved
+ * answer said not available and the new one says available with no digital date. Dropped once TMDB has a digital date.
+ * With no saved answer to compare, it stays unknown: the movie may have been out for years.
+ */
+function withHomeSince(next: AvailabilityAnswer, prev: AvailabilityAnswer | undefined): AvailabilityAnswer {
+  const { homeSince: _old, ...answer } = next;
+  if (!next.available || next.digitalDate || !prev) return answer;
+  const since = prev.homeSince ?? (prev.available ? null : new Date().toISOString().slice(0, 10));
+  return since ? { ...answer, homeSince: since } : answer;
+}
+
+// ---- refreshing old answers in the background
+
+// Kept on globalThis: the server loads this file twice (once for the server functions, once for the background job
+// in availability-job.server.ts), and both must see the same lookups in progress.
+const availState = ((globalThis as { __popcornhourAvailRefresh?: { refreshing: Set<number>; lastTried: Map<number, number> } })
+  .__popcornhourAvailRefresh ??= { refreshing: new Set(), lastTried: new Map() });
+/** Movies whose old answer is being asked for again right now. */
+const availRefreshing = availState.refreshing;
+/** When each movie was last asked for again, so a movie TMDB keeps failing on is not asked every few seconds. */
+const availLastTried = availState.lastTried;
+const AVAIL_RETRY_GAP_MS = 10 * 60 * 1000;
+
+/**
+ * Ask TMDB again about these movies, saving each complete answer. A movie already being asked about, or asked about
+ * in the last 10 minutes, is skipped. Resolves when done; callers need not wait.
+ */
+export async function refreshMoviesAvailability(ids: number[]): Promise<{ asked: number; saved: number }> {
+  const now = Date.now();
+  const todo = ids.filter((id) => !availRefreshing.has(id) && now - (availLastTried.get(id) ?? 0) > AVAIL_RETRY_GAP_MS);
+  for (const id of todo) availRefreshing.add(id);
+  let saved = 0;
+  try {
+    const { setCachedMany, getCachedEntries } = await import("@/server/tmdb-cache.server");
+    const before = getCachedEntries<AvailabilityAnswer>(todo.map(availKeyOf));
+    // Four at a time (the Library's own lookups use eight), so a refresh leaves room for whatever is asked meanwhile.
+    // Saved in small batches, so a page checking back sees the answers come in.
+    for (let i = 0; i < todo.length; i += 20) {
+      const part = todo.slice(i, i + 20);
+      const results = await mapPool(part, 4, lookUpAvailability);
+      const fetched: [string, AvailabilityAnswer][] = [];
+      part.forEach((id, j) => {
+        const r = results[j];
+        if (r?.complete) fetched.push([availKeyOf(id), withHomeSince(r.answer, before.get(availKeyOf(id))?.value)]);
+      });
+      setCachedMany(fetched);
+      saved += fetched.length;
+      const at = Date.now();
+      for (const id of part) {
+        availRefreshing.delete(id);
+        availLastTried.set(id, at);
+      }
+    }
+  } finally {
+    for (const id of todo) availRefreshing.delete(id);
+    if (availLastTried.size > 5000) availLastTried.clear();
+  }
+  return { asked: todo.length, saved };
+}
+
+/**
+ * Which of these movies' saved answers are missing or due a new look: older than their time to live (6 hours, or an
+ * hour for a film whose digital date is near) less `earlyMs`. For the background job, which asks a little early so
+ * the Library rarely meets an old answer.
+ */
+export async function moviesAvailabilityDue(ids: number[], earlyMs: number): Promise<number[]> {
+  const { getCachedEntries } = await import("@/server/tmdb-cache.server");
+  const entries = getCachedEntries<AvailabilityAnswer>(ids.map(availKeyOf));
+  const now = Date.now();
+  return ids.filter((id) => {
+    const e = entries.get(availKeyOf(id));
+    return !e || now - e.fetchedAt > availabilityTtl(e.value, now) - earlyMs;
+  });
+}
+
+/**
+ * For a batch of movie IDs, US digital availability (see lookUpAvailability). Saved for 6 hours (an hour for a film
+ * whose digital date is near). A movie with no saved answer is looked up before answering. One whose saved answer is
+ * older than that is answered straight away from the old answer and looked up again in the background, marked
+ * `refreshing` while that runs, so the page can ask again a few seconds later. A title whose lookup fails is reported
+ * unavailable and NOT cached, so the next request tries again.
  */
 export const getMoviesAvailability = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({ ids: z.array(z.number().int().positive()).max(500) }).parse(d),
   )
   .handler(async ({ data }) => {
-    const { getCachedMany, setCachedMany } = await import("@/server/tmdb-cache.server");
-    type Answer = Omit<MovieAvailability, "tmdbId">;
-    // "avail4": answers saved under older names counted (some) pre-orders as available, and "avail" had no cinema date,
-    // so they are not reused.
-    const keyOf = (id: number) => `avail4:movie:${id}`;
-    const cached = getCachedMany<Answer>(data.ids.map(keyOf), (a) => availabilityTtl(a));
-    const fetched: [string, Answer][] = [];
+    const { getCachedEntries, setCachedMany } = await import("@/server/tmdb-cache.server");
+    const entries = getCachedEntries<AvailabilityAnswer>(data.ids.map(availKeyOf));
+    const now = Date.now();
+    const old: number[] = [];
+    const fetched: [string, AvailabilityAnswer][] = [];
 
     const out = await mapPool(data.ids, 8, async (id): Promise<MovieAvailability> => {
-      const hit = cached.get(keyOf(id));
-      if (hit) return { tmdbId: id, ...hit };
-      try {
-        let releasesOk = true;
-        const [providers, releases] = await Promise.all([
-          tmdb<ProvidersResponse>(`/movie/${id}/watch/providers`),
-          tmdb<ReleaseDatesResponse>(`/movie/${id}/release_dates`).catch(() => {
-            releasesOk = false;
-            return { results: [] } as ReleaseDatesResponse;
-          }),
-        ]);
-        const us = providers.results?.["US"];
-        const usDates = releases.results?.find((r) => r.iso_3166_1 === "US")?.release_dates ?? [];
-        const earliest = (type: number) =>
-          usDates
-            .filter((r) => r.type === type && r.release_date)
-            .map((r) => r.release_date)
-            .sort()[0] ?? null;
-        let digitalDate: string | null = earliest(4);
-        const cinemaDate = earliest(3) ?? earliest(2); // the wide release; a limited one only when there is no wide one
-        // JustWatch lists pre-orders under "buy", so a film that is only up for buying before its digital release cannot
-        // be watched yet. With no digital date known, a buy-only listing within PREORDER_WINDOW_MS of the US cinema
-        // release (or before it) is taken as a pre-order too: films rarely go on sale at home that soon. Streaming,
-        // rental or free listings still count, since those can be watched now.
-        const watchNow = [us?.flatrate, us?.rent, us?.free, us?.ads].some((l) => !!l?.length);
-        // No US digital date on TMDB and nothing to watch yet: whentostream's date, for a film from this year or last
-        // year (or with no date at all). If its calendars are still being read, the answer is not cached.
-        let wtsPending = false;
-        if (!digitalDate && !watchNow) {
-          const anyDate = (releases.results ?? []).flatMap((r) => r.release_dates.map((d) => d.release_date)).sort()[0];
-          const year = anyDate ? Number(anyDate.slice(0, 4)) : null;
-          if (!year || year >= new Date().getFullYear() - 1) {
-            const wts = await getWtsHomeDates(8000);
-            if (wts) digitalDate = wts.get(id) ?? null;
-            else wtsPending = true;
-          }
-        }
-        const preOrder =
-          !!us?.buy?.length &&
-          !watchNow &&
-          (digitalDate
-            ? Date.parse(digitalDate) > Date.now()
-            : !!cinemaDate && Date.now() < Date.parse(cinemaDate) + PREORDER_WINDOW_MS);
-        const available = watchNow || (!!us?.buy?.length && !preOrder);
-        const answer: Answer = { available, digitalDate, cinemaDate };
-        if (releasesOk && !wtsPending) fetched.push([keyOf(id), answer]); // never cache a half-answer
-        return { tmdbId: id, ...answer };
-      } catch {
-        return { tmdbId: id, available: false, digitalDate: null, cinemaDate: null };
+      const hit = entries.get(availKeyOf(id));
+      if (hit) {
+        if (now - hit.fetchedAt > availabilityTtl(hit.value, now)) old.push(id);
+        return { tmdbId: id, ...hit.value };
       }
+      const r = await lookUpAvailability(id);
+      if (!r) return { tmdbId: id, available: false, digitalDate: null, cinemaDate: null };
+      if (r.complete) fetched.push([availKeyOf(id), r.answer]); // never cache a half-answer
+      return { tmdbId: id, ...r.answer };
     });
     setCachedMany(fetched);
+
+    if (old.length) {
+      void refreshMoviesAvailability(old).catch(() => {});
+      for (const a of out) if (availRefreshing.has(a.tmdbId)) a.refreshing = true;
+    }
     return out;
   });
 
@@ -1230,14 +1485,33 @@ export const getProviderBadges = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { getFreshProviders, saveProviders, toBadgeProviders } = await import("@/server/providers.server");
+    const { getCachedEntries } = await import("@/server/tmdb-cache.server");
     const cached = getFreshProviders(data.items, data.region);
+    // Movies whose saved availability answer has a digital (or cinema) date in the last week.
+    const avail = getCachedEntries<AvailabilityAnswer>(
+      data.items.filter((it) => it.mediaType === "movie").map((it) => availKeyOf(it.tmdbId)),
+    );
+    const newMovie = (id: number) => {
+      const a = avail.get(availKeyOf(id))?.value;
+      return isNewReleaseDate(a?.digitalDate) || isNewReleaseDate(a?.cinemaDate);
+    };
 
     return mapPool(data.items, 6, async (it) => {
       const hit = cached.get(`${it.mediaType}:${it.tmdbId}`);
-      if (hit) return { ...it, providers: hit };
+      // A saved "no services" for a movie that has just come out is asked again (see below).
+      if (hit && !(hit.length === 0 && it.mediaType === "movie" && newMovie(it.tmdbId))) return { ...it, providers: hit };
       try {
         const res = await tmdb<ProvidersResponse>(`/${it.mediaType}/${it.tmdbId}/watch/providers`);
-        const providers = toBadgeProviders(res.results?.[data.region]?.flatrate);
+        let providers = toBadgeProviders(res.results?.[data.region]?.flatrate);
+        // A new movie TMDB has no services for yet (it lags JustWatch by up to a day): JustWatch's own list, and an
+        // empty answer is not saved, so the badge appears within the hour instead of after the 3-day cache.
+        if (!providers.length && it.mediaType === "movie") {
+          if (newMovie(it.tmdbId)) {
+            const { getJustWatchOffers } = await import("@/server/justwatch.server");
+            providers = toBadgeProviders((await getJustWatchOffers(it.tmdbId, data.region))?.flatrate);
+            if (!providers.length) return { ...it, providers };
+          }
+        }
         saveProviders(it.mediaType, it.tmdbId, data.region, providers);
         return { ...it, providers };
       } catch {

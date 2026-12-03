@@ -30,7 +30,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useRegion } from "@/hooks/use-region";
 import { FilterButton, FiltersSheet, genreCounts, pickedGenresLabel, withGenres } from "@/components/media/FiltersSheet";
 import { listLibrary } from "@/lib/library.functions";
-import { getMoviesAvailability } from "@/lib/tmdb.functions";
+import { availabilityRefetch, getMoviesAvailability } from "@/lib/tmdb.functions";
 import { getList, updateList, deleteList, removeManyFromList } from "@/lib/lists.functions";
 import { ImportListSheet } from "@/components/media/ImportListSheet";
 import { img } from "@/lib/tmdb";
@@ -508,6 +508,7 @@ function ListDetailPage() {
         queryKey: ["movie-availability", ids],
         queryFn: () => fetchAvail({ data: { ids } }),
         staleTime: 1000 * 60 * 30,
+        refetchInterval: availabilityRefetch, // old answers being looked up again: ask until the new ones are in
       }),
     ),
     combine: joinAvailability,

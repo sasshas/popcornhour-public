@@ -15,6 +15,20 @@ export function getCachedMany<T>(
   now = Date.now(),
 ): Map<string, T> {
   const out = new Map<string, T>();
+  for (const [key, { value, fetchedAt }] of getCachedEntries<T>(keys)) {
+    const ttl = typeof ttlMs === "function" ? ttlMs(value) : ttlMs;
+    if (now - fetchedAt > ttl) continue;
+    out.set(key, value);
+  }
+  return out;
+}
+
+/**
+ * Every cached value with the time it was stored, by key, however old (for callers that show an old answer while
+ * getting a new one). Keys that are missing or unreadable are left out.
+ */
+export function getCachedEntries<T>(keys: string[]): Map<string, { value: T; fetchedAt: number }> {
+  const out = new Map<string, { value: T; fetchedAt: number }>();
   const db = getDb();
   for (let i = 0; i < keys.length; i += CHUNK) {
     const part = keys.slice(i, i + CHUNK);
@@ -23,10 +37,7 @@ export function getCachedMany<T>(
       .all(...part) as { key: string; data: string; fetched_at: string }[];
     for (const r of rows) {
       try {
-        const value = JSON.parse(r.data) as T;
-        const ttl = typeof ttlMs === "function" ? ttlMs(value) : ttlMs;
-        if (now - Date.parse(r.fetched_at) > ttl) continue;
-        out.set(r.key, value);
+        out.set(r.key, { value: JSON.parse(r.data) as T, fetchedAt: Date.parse(r.fetched_at) });
       } catch {
         // unreadable: treated as a miss and overwritten on the next save
       }

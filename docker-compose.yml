@@ -50,4 +50,8 @@ services:
       WATCH_TOGETHER_NAME: "${WATCH_TOGETHER_NAME:-}" # swaps the Favourite heart on title pages for "<name> is interested" (empty = keep Favourite)
       CRON_SECRET: "${CRON_SECRET:-}" # empty = POST /api/public/hooks/check-new-seasons is disabled (503)
       HA_WEBHOOK_URL: "${HA_WEBHOOK_URL:-}" # Home Assistant webhook for release notifications (empty = off)
+      PLEX_URL: "${PLEX_URL:-}" # e.g. http://192.168.1.10:32400 (empty = no Now playing bar)
+      PLEX_TOKEN: "${PLEX_TOKEN:-}"
+      PLEX_USERS: "${PLEX_USERS:-}" # Plex user names whose plays count (empty = the server owner only)
+      HA_NOW_PLAYING_WEBHOOK_URL: "${HA_NOW_PLAYING_WEBHOOK_URL:-}" # Home Assistant webhook for the phone's Now playing notification (empty = off)
       LIST_API_TOKEN: "${LIST_API_TOKEN:-}" # lets Ultrahour add titles to a list and mark movies watched (empty = both /api/public endpoints disabled)

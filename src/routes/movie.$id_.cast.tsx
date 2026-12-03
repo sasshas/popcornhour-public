@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { movieQuery } from "@/lib/movie-query";
 import { CastPage } from "@/components/media/CastGrid";
 
-// A movie's full cast, opened from "See all" beside "Top cast" on its page. The cast comes with the movie's details,
+// A movie's full cast and crew, opened from "See all" beside "Top cast" on its page. The cast comes with the movie's details,
 // which are usually already here from that page, so it draws at once.
 export const Route = createFileRoute("/movie/$id_/cast")({
   beforeLoad: ({ params }) => {
@@ -17,7 +17,7 @@ export const Route = createFileRoute("/movie/$id_/cast")({
     return context.queryClient.getQueryData(query.queryKey);
   },
   head: ({ loaderData }) => ({
-    meta: [{ title: `Cast${loaderData?.title ? ` · ${loaderData.title}` : ""} — Popcornhour` }],
+    meta: [{ title: `Cast & crew${loaderData?.title ? ` · ${loaderData.title}` : ""} — Popcornhour` }],
   }),
   component: MovieCastPage,
 });
@@ -27,5 +27,14 @@ function MovieCastPage() {
   const known = Route.useLoaderData();
   const { data: m, isError, refetch } = useQuery({ ...movieQuery(id), ...(known ? { initialData: known } : {}) });
   const cast = m?.credits?.cast.map((c) => ({ id: c.id, name: c.name, profile_path: c.profile_path, character: c.character }));
-  return <CastPage title={m?.title} cast={m ? (cast ?? []) : undefined} isError={isError} onRetry={() => void refetch()} />;
+  const crew = m?.credits?.crew.map((c) => ({ id: c.id, name: c.name, profile_path: c.profile_path, department: c.department, job: c.job }));
+  return (
+    <CastPage
+      title={m?.title}
+      cast={m ? (cast ?? []) : undefined}
+      crew={m ? (crew ?? []) : undefined}
+      isError={isError}
+      onRetry={() => void refetch()}
+    />
+  );
 }

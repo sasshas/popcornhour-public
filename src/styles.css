@@ -279,6 +279,20 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* The Now playing bar (NowPlayingBar.tsx) sits just above the bottom bar and stays put with it in the same way. */
+:root:active-view-transition-type(tab) .now-playing {
+  view-transition-name: now-playing;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+::view-transition-group(now-playing),
+::view-transition-new(now-playing) {
+  animation: none;
+}
+::view-transition-old(now-playing) {
+  animation: none;
+  opacity: 0;
+}
 :root:active-view-transition-type(tab)::view-transition-old(root) {
   animation: cx-tab-out 0.09s linear both;
 }

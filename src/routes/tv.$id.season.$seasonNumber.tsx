@@ -28,7 +28,8 @@ function SeasonPage() {
   const tvId = Number(id);
   const sn = Number(seasonNumber);
   // Which episodes are watched, and the tick on each (the popups it opens are `dialogs`).
-  const { user, progress, watchedSet, watchedAtMap, onCheck, dialogs } = useEpisodeWatching(tvId, sn, s.episodes);
+  const { user, progress, watchedSet, watchedAtMap, onCheck, canMarkSeason, markSeason, dialogs } =
+    useEpisodeWatching(tvId, sn, s.episodes);
 
   // The header's figures: the season's total length, and what is left of the episodes out so far.
   const today = new Date().toISOString().slice(0, 10);
@@ -75,6 +76,17 @@ function SeasonPage() {
               <h1 className="text-xl md:text-5xl font-bold tracking-tight break-words leading-tight">{s.name}</h1>
               {s.air_date && <p className="text-xs md:text-sm text-muted-foreground">{formatDateAULong(s.air_date)}</p>}
               <p className="text-xs md:text-sm text-muted-foreground">{meta}</p>
+              {/* Ticks every episode out so far in one go. Gone once they are all watched. */}
+              {canMarkSeason && (
+                <button
+                  type="button"
+                  onClick={markSeason}
+                  className="!mt-3 inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-1.5 text-sm font-medium transition hover:border-primary/50 active:scale-95"
+                >
+                  <Check className="size-4" />
+                  Mark season watched
+                </button>
+              )}
             </div>
           </div>
         </div>

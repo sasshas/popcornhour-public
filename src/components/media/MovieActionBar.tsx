@@ -9,13 +9,15 @@ import { getInterested, setInterested } from "@/lib/interested.functions";
 import { useAuth } from "@/hooks/use-auth";
 import { getLibraryItem, listLibrary, upsertLibraryItem, removeLibraryItem } from "@/lib/library.functions";
 import { addPlay, listPlays } from "@/lib/plays.functions";
-import { getMoviesAvailability } from "@/lib/tmdb.functions";
+import { availabilityRefetch, getMoviesAvailability } from "@/lib/tmdb.functions";
 import { WatchDialog, type WatchDialogResult } from "@/components/media/WatchDialog";
 import { PlaysSheet } from "@/components/media/PlaysSheet";
 import { RateDialog } from "@/components/media/RateDialog";
 import { CommentsDialog } from "@/components/media/CommentsDialog";
 import { LinksDialog } from "@/components/media/LinksDialog";
 import { AddToListButton } from "@/components/media/AddToListButton";
+import { RemoveFromListsDialog, type ListChoice } from "@/components/media/RemoveFromListsDialog";
+import { getListsContainingItem, listLists, removeFromList } from "@/lib/lists.functions";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -67,6 +69,12 @@ export function MovieActionBar(props: Props) {
   const [rateOpen, setRateOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
+  // Lists the movie is still on after it was marked watched, for "Remove from your lists?".
+  const [listsToAsk, setListsToAsk] = useState<ListChoice[]>([]);
+  const [listsOpen, setListsOpen] = useState(false);
+  const fetchLists = useServerFn(listLists);
+  const fetchContaining = useServerFn(getListsContainingItem);
+  const fetchRemoveFromList = useServerFn(removeFromList);
 
   const key = ["library-item", mediaType, props.tmdbId, user?.id ?? null];
   const { data: item } = useQuery({
@@ -96,6 +104,7 @@ export function MovieActionBar(props: Props) {
     queryFn: () => fetchAvail({ data: { ids: [props.tmdbId] } }),
     enabled: !!user && !isShow,
     staleTime: 60 * 60 * 1000,
+    refetchInterval: availabilityRefetch, // an old answer being looked up again: ask until the new one is in
   });
   const streamingDate = avail?.[0]?.digitalDate ?? null;
 
@@ -176,6 +185,30 @@ export function MovieActionBar(props: Props) {
     })
       .then(invalidateAll)
       .catch(() => {});
+    // A movie that is on any list: ask whether to take it off them now it is watched (a rewatch too, in case it was
+    // added back). Asked fresh, not from the cache, so a list changed elsewhere is right.
+    if (!isShow) {
+      // Shown no sooner than 300 ms on, once the Watched popup has finished closing, so the two never overlap.
+      const closed = new Promise((r) => setTimeout(r, 300));
+      Promise.all([fetchContaining({ data: { mediaType, tmdbId: props.tmdbId } }), fetchLists(), closed])
+        .then(([ids, all]) => {
+          const on = new Set(ids);
+          const found = all.filter((l) => on.has(l.id));
+          if (found.length) { setListsToAsk(found); setListsOpen(true); }
+        })
+        .catch(() => {});
+    }
+  };
+
+  const removeFromLists = async (listIds: string[]) => {
+    await Promise.allSettled(
+      listIds.map((listId) => fetchRemoveFromList({ data: { listId, mediaType, tmdbId: props.tmdbId } })),
+    );
+    // The same keys the Add to list picker and the "is interested" circle refresh.
+    qc.invalidateQueries({ queryKey: ["lists-containing", mediaType, props.tmdbId] });
+    qc.invalidateQueries({ queryKey: ["interested", mediaType, props.tmdbId] });
+    qc.invalidateQueries({ queryKey: ["lists"] });
+    qc.invalidateQueries({ queryKey: ["list"] });
   };
 
   return (
@@ -299,6 +332,13 @@ export function MovieActionBar(props: Props) {
         releaseDate={props.releaseDate ?? null}
         streamingDate={streamingDate}
         onValidate={commitPlay}
+      />
+      <RemoveFromListsDialog
+        open={listsOpen}
+        onOpenChange={setListsOpen}
+        title={props.title}
+        lists={listsToAsk}
+        onRemove={removeFromLists}
       />
       <PlaysSheet
         open={playsOpen}

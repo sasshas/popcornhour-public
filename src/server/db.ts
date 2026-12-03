@@ -49,6 +49,10 @@ export function getDb(): Database.Database {
   void import("./release-notify.server.ts").then((m) => m.startReleaseNotifyScheduler()).catch(() => {});
   // And the daily look at every show's Watching / Watched status (new episodes airing, imported shows).
   void import("./tv-status.server.ts").then((m) => m.startShowStatusScheduler()).catch(() => {});
+  // And the look at what Plex is playing, for marking it watched (only with PLEX_URL set and auto-mark on).
+  void import("./plex.server.ts").then((m) => m.startPlexWatcher()).catch(() => {});
+  // And the hourly refresh of which movies can be watched at home yet, so the Library never waits on old answers.
+  void import("./availability-job.server.ts").then((m) => m.startAvailabilityScheduler()).catch(() => {});
   return db;
 }
 

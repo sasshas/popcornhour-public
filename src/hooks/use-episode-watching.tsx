@@ -52,6 +52,20 @@ export function useEpisodeWatching(tvId: number, sn: number, episodes: Episode[]
     qc.invalidateQueries({ queryKey: ["library-item", "tv", tvId] });
   }
 
+  // "Mark season watched": every episode out by today that is not ticked yet, all with the one date asked for.
+  // Episodes not out yet are left alone, and ones already watched keep their own date.
+  const today = new Date().toISOString().slice(0, 10);
+  const seasonLeft = episodes
+    .filter((e) => e.air_date && e.air_date <= today && !watchedSet.has(e.episode_number))
+    .map((e) => e.episode_number);
+  // The "Release date" pill in its popup is the day the last of those episodes came out.
+  const seasonLastAired = episodes
+    .filter((e) => e.air_date && e.air_date <= today)
+    .reduce<string | null>((max, e) => (!max || e.air_date! > max ? e.air_date! : max), null);
+  const [seasonOpen, setSeasonOpen] = useState(false);
+  const canMarkSeason = !!user && !!progress && seasonLeft.length > 0;
+  const markSeason = () => setSeasonOpen(true);
+
   const [watchOpen, setWatchOpen] = useState(false);
   const [prevOpen, setPrevOpen] = useState(false);
   const [playsOpen, setPlaysOpen] = useState(false);
@@ -100,6 +114,21 @@ export function useEpisodeWatching(tvId: number, sn: number, episodes: Episode[]
 
   const dialogs = (
     <>
+      <WatchDialog
+        open={seasonOpen}
+        onOpenChange={setSeasonOpen}
+        title={`Mark ${seasonLeft.length} episode${seasonLeft.length === 1 ? "" : "s"} watched`}
+        releaseDate={seasonLastAired}
+        hideRating
+        onValidate={(res) => {
+          if (seasonLeft.length === 0) return;
+          markUpTo.mutate({
+            throughEpisode: Math.max(...seasonLeft),
+            episodeNumbers: seasonLeft,
+            watchedAt: res.watchedAt,
+          });
+        }}
+      />
       {activeEp && (
         <WatchDialog
           open={watchOpen}
@@ -151,5 +180,5 @@ export function useEpisodeWatching(tvId: number, sn: number, episodes: Episode[]
     </>
   );
 
-  return { user, progress, watchedSet, watchedAtMap, onCheck, dialogs };
+  return { user, progress, watchedSet, watchedAtMap, onCheck, canMarkSeason, markSeason, dialogs };
 }

@@ -5,7 +5,13 @@
  */
 
 /** A movie's US availability, as `getMoviesAvailability` answers it. */
-export type Availability = { available: boolean; digitalDate: string | null; cinemaDate: string | null };
+export type Availability = {
+  available: boolean;
+  digitalDate: string | null;
+  cinemaDate: string | null;
+  /** The day the app first saw it watchable at home while TMDB had no digital date (see MovieAvailability). */
+  homeSince?: string | null;
+};
 
 /** Today's date on this device as YYYY-MM-DD (local time, not UTC, so it matches the day you see). */
 function todayLocal(): string {
@@ -67,9 +73,13 @@ export type UpcomingDates = { streaming: string | null; cinema: string | null };
  * A movie's two dates for sorting: the US digital date, and the US cinema date. A movie with no cinema release (straight
  * to streaming) sorts by its digital date under Cinema date too, the same date its poster pill shows; with neither,
  * the release date known.
+ * A movie that can be watched at home while TMDB has no digital date yet (a service listed it first) sorts under
+ * Streaming date by the day the app saw it arrive, else its cinema date, so it sits with the other new arrivals
+ * instead of after every movie that has a digital date.
  */
 export function upcomingDates(a: Availability | undefined, releaseDate: string | null | undefined): UpcomingDates {
-  return { streaming: norm(a?.digitalDate), cinema: norm(a?.cinemaDate ?? a?.digitalDate ?? releaseDate) };
+  const home = a?.digitalDate ?? (a?.available ? (a.homeSince ?? a.cinemaDate) : null);
+  return { streaming: norm(home), cinema: norm(a?.cinemaDate ?? a?.digitalDate ?? releaseDate) };
 }
 
 /** A show's dates for sorting: its first air date for both. */

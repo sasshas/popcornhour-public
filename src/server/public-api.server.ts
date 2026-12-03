@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { logError } from "./redact.server.ts";
 
 /**
- * Shared by the endpoints other apps on the LAN call without a sign-in cookie (Ultrahour, the disc tracker):
+ * Shared by the endpoints other apps on the LAN call without a sign-in cookie (Steelbook, the disc tracker):
  * /api/public/lists/<id>/items and /api/public/watched. All need `Authorization: Bearer <LIST_API_TOKEN>`
  * and are switched off (503) while LIST_API_TOKEN is empty.
  */

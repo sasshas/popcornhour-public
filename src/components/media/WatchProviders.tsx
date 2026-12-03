@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getMoviesAvailability, getWatchProviders } from "@/lib/tmdb.functions";
+import { availabilityRefetch, getMoviesAvailability, getWatchProviders } from "@/lib/tmdb.functions";
 import { img } from "@/lib/tmdb";
 import { useEffect, useState } from "react";
 import { CalendarClock, ChevronDown, Globe } from "lucide-react";
@@ -37,8 +37,9 @@ export function WatchProviders({ mediaType, tmdbId, title, imdbId }: {
 
   const fetchProviders = useServerFn(getWatchProviders);
   const { data, isLoading } = useQuery({
-    queryKey: ["watch-providers", mediaType, tmdbId],
-    queryFn: () => fetchProviders({ data: { mediaType, id: tmdbId } }),
+    // The country goes along for movies: a new film TMDB lists nothing for yet is filled from JustWatch for it.
+    queryKey: ["watch-providers", mediaType, tmdbId, mediaType === "movie" ? region : null],
+    queryFn: () => fetchProviders({ data: { mediaType, id: tmdbId, region: mediaType === "movie" ? region : undefined } }),
     staleTime: 1000 * 60 * 60,
   });
 
@@ -52,13 +53,35 @@ export function WatchProviders({ mediaType, tmdbId, title, imdbId }: {
     queryFn: () => fetchAvail({ data: { ids: [tmdbId] } }),
     enabled: isMovie,
     staleTime: 60 * 60 * 1000,
+    refetchInterval: availabilityRefetch, // an old answer being looked up again: ask until the new one is in
   });
-  const streamingDay = (() => {
+  // Up to two lines: the home release still ahead ("To rent or buy from" when it is a rent/buy date, "Streaming from"
+  // otherwise, with the service when named), and a later subscription streaming date once one is announced. The
+  // streaming line stays after the film can be rented, until its day comes.
+  const homeLines = (() => {
     const a = avail?.[0];
-    const day = a?.digitalDate?.slice(0, 10);
-    if (!a || a.available || !day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    if (!a) return [];
     const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, this device's day
-    return day > today ? day : null;
+    const ahead = (d: string | null | undefined) => {
+      const day = d?.slice(0, 10);
+      return day && /^\d{4}-\d{2}-\d{2}$/.test(day) && day > today ? day : null;
+    };
+    const lines: { key: string; label: string; day: string; service: string | null }[] = [];
+    const digital = a.available ? null : ahead(a.digitalDate);
+    if (digital) {
+      const rent = a.digitalKind === "rent";
+      lines.push({
+        key: "digital",
+        label: rent ? "To rent or buy from" : "Streaming from",
+        day: digital,
+        service: rent ? null : (a.digitalService ?? null),
+      });
+    }
+    const stream = ahead(a.streamDate);
+    if (stream && stream !== digital) {
+      lines.push({ key: "stream", label: "Streaming from", day: stream, service: a.streamService ?? null });
+    }
+    return lines;
   })();
 
   const byRegion = data?.[region];
@@ -112,14 +135,23 @@ export function WatchProviders({ mediaType, tmdbId, title, imdbId }: {
         </div>
       )}
 
-      {streamingDay && !isLoading && (
-        <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-surface border border-border px-3 py-1.5 text-sm">
-          <CalendarClock className="size-4 shrink-0 text-primary" />
-          <span>
-            Streaming from <span className="font-semibold">{formatDateAULong(`${streamingDay}T12:00`)}</span>
-            <span className="text-muted-foreground"> (US date)</span>
-          </span>
-        </p>
+      {!isLoading && homeLines.length > 0 && (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          {homeLines.map((l) => (
+            <p key={l.key} className="inline-flex items-center gap-2 rounded-full bg-surface border border-border px-3 py-1.5 text-sm">
+              <CalendarClock className="size-4 shrink-0 text-primary" />
+              <span>
+                {l.label} <span className="font-semibold">{formatDateAULong(`${l.day}T12:00`)}</span>
+                {l.service && (
+                  <>
+                    {" "}on <span className="font-semibold">{l.service}</span>
+                  </>
+                )}
+                <span className="text-muted-foreground"> (US date)</span>
+              </span>
+            </p>
+          ))}
+        </div>
       )}
 
       {/* This title's own page on JustWatch in the chosen country (a JustWatch search until it is found). */}

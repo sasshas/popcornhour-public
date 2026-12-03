@@ -9,7 +9,7 @@ import { logError } from "@/server/redact.server";
 import { json, refuseUnlessToken, tmdbTitle } from "@/server/public-api.server";
 
 /**
- * Lets Ultrahour (the disc tracker) mark a movie watched here when it is ticked Watched there:
+ * Lets Steelbook (the disc tracker) mark a movie watched here when it is ticked Watched there:
  *
  *   POST /api/public/watched  { tmdbId, title?, watchedAt?, again? }
  *     -> { watched: true, already: false }                                 marked watched now
@@ -18,8 +18,8 @@ import { json, refuseUnlessToken, tmdbTitle } from "@/server/public-api.server";
  *
  * Not watched here yet: it does what the movie page's Watched button does (Watched with that date, plus one play), so
  * Sync sends it on as usual. Already watched: nothing changes, and the reply says when it was last watched so
- * Ultrahour can offer to log this watch as a rewatch. Sending `again: true` then adds that play (as the Watched
- * dialog's rewatch does), unless the latest watch here is already on the same day (Canberra time, as Ultrahour shows
+ * Steelbook can offer to log this watch as a rewatch. Sending `again: true` then adds that play (as the Watched
+ * dialog's rewatch does), unless the latest watch here is already on the same day (Canberra time, as Steelbook shows
  * dates): that stops an untick and re-tick, or a double tap, from logging the same watch twice. Movies only.
  * Protected by `Authorization: Bearer <LIST_API_TOKEN>`; with no LIST_API_TOKEN set it is switched off (503).
  */

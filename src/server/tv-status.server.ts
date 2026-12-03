@@ -9,7 +9,9 @@ import type { LibraryStatus } from "./types.ts";
 /**
  * A show's Watching / Watched status, worked out from the episodes ticked and what has aired (TMDB).
  *
- *  - No episodes ticked: left as it is (a show on the Watchlist stays there).
+ *  - No episodes ticked: Watchlist. A show on the Watchlist stays there; a Watching one goes back to it; a Watched
+ *    one goes back only when you untick or remove its last episode (the daily run leaves it, as a show imported as
+ *    watched may have no episodes here).
  *  - Aired episodes still to watch: Watching.
  *  - Caught up, but the season that is airing has more episodes to come: Watching.
  *  - Caught up, and that season (or the show) has finished: Watched.
@@ -131,11 +133,17 @@ function airedSeasons(s: TvAirState, today: string): number {
 
 export type ShowMove = { tmdbId: number; title: string; from: LibraryStatus; to: LibraryStatus };
 
-async function refresh(userId: string, tmdbId: number, fresh: boolean): Promise<ShowMove | null> {
+async function refresh(userId: string, tmdbId: number, fresh: boolean, userAction: boolean): Promise<ShowMove | null> {
   const item = lib.getLibraryItem(userId, "tv", tmdbId);
   if (!item) return null;
   const today = new Date().toISOString().slice(0, 10);
   const ticks = lib.listEpisodeProgress(userId, tmdbId);
+
+  // Nothing ticked any more (specials included): back to the Watchlist.
+  if (!ticks.length && (item.status === "watching" || (userAction && item.status === "completed"))) {
+    trackedSetShowStatus(userId, tmdbId, { status: "plan_to_watch", lastKnownSeasons: item.last_known_seasons ?? 0 });
+    return { tmdbId, title: item.title, from: item.status, to: "plan_to_watch" };
+  }
   const canMove = item.status === "plan_to_watch" || item.status === "watching" || item.status === "completed";
   if (!(canMove && ticks.some((t) => t.season_number > 0)) && item.status !== "on_hold") return null;
 
@@ -157,7 +165,7 @@ async function refresh(userId: string, tmdbId: number, fresh: boolean): Promise<
 /** After a tick / untick on a show: move it if it should be. Never throws (the tick itself has been saved). */
 export async function refreshShowStatus(userId: string, tmdbId: number): Promise<void> {
   try {
-    const moved = await refresh(userId, tmdbId, false);
+    const moved = await refresh(userId, tmdbId, false, true);
     if (moved) logInfo(`[tv-status] ${moved.title}: ${moved.from} -> ${moved.to}`);
   } catch (e) {
     logError("[tv-status] could not work out the show's status", e, tmdbId);
@@ -197,7 +205,7 @@ async function doRun(): Promise<ShowStatusRunResult> {
   const shows = lib.listAllTvItems().filter((s) => s.status !== "dropped");
   await mapPool(shows, 4, async (s) => {
     try {
-      const moved = await refresh(s.user_id, s.tmdb_id, true);
+      const moved = await refresh(s.user_id, s.tmdb_id, true, false);
       result.checked++;
       if (moved) result.moved.push(moved);
     } catch (e) {

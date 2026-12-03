@@ -1,6 +1,7 @@
 import { getDb, USER_ID } from "./db.ts";
 import { readSetting, writeSetting } from "./backup.server.ts";
 import { publicUrl } from "./config.server.ts";
+import { getJustWatchOffers, isNewRelease, type JwProvider } from "./justwatch.server.ts";
 import { toBadgeProviders } from "./providers.server.ts";
 import { errorText, logError, logInfo } from "./redact.server.ts";
 
@@ -72,9 +73,15 @@ async function fetchMovie(id: number): Promise<TmdbMovie | null> {
 }
 
 /** What is true about a movie now: the US streaming services, and its US digital / cinema dates if they have come. */
-function currentEvents(m: TmdbMovie, wts: Map<number, string> | null, today: string): Map<NotifyEvent, string> {
+function currentEvents(
+  m: TmdbMovie,
+  wts: Map<number, string> | null,
+  today: string,
+  jwFlatrate?: JwProvider[],
+): Map<NotifyEvent, string> {
   const out = new Map<NotifyEvent, string>();
-  const services = toBadgeProviders(m["watch/providers"]?.results?.["US"]?.flatrate).map((p) => p.name);
+  const tmdbFlatrate = m["watch/providers"]?.results?.["US"]?.flatrate;
+  const services = toBadgeProviders(tmdbFlatrate?.length ? tmdbFlatrate : jwFlatrate).map((p) => p.name);
   if (services.length) out.set("streaming", services.join(", "));
 
   const us = m.release_dates?.results?.find((r) => r.iso_3166_1 === "US")?.release_dates ?? [];
@@ -88,6 +95,14 @@ function currentEvents(m: TmdbMovie, wts: Map<number, string> | null, today: str
   if (digital && digital <= today) out.set("digital", digital);
   if (cinema && cinema <= today) out.set("cinema", cinema);
   return out;
+}
+
+/** The US digital date (whentostream's when TMDB has none), else the cinema date, as in currentEvents. */
+function homeDate(m: TmdbMovie, wts: Map<number, string> | null): string | null {
+  const us = m.release_dates?.results?.find((r) => r.iso_3166_1 === "US")?.release_dates ?? [];
+  const earliest = (type: number) =>
+    us.filter((r) => r.type === type && r.release_date).map((r) => r.release_date).sort()[0] ?? null;
+  return earliest(4) ?? wts?.get(m.id) ?? earliest(3) ?? earliest(2);
 }
 
 function listNames(names: string[]): string {
@@ -205,7 +220,12 @@ async function doRun(): Promise<NotifyRunResult> {
       const m = await fetchMovie(id);
       if (!m) return;
       result.checked++;
-      const now = currentEvents(m, wts, today);
+      // TMDB lags JustWatch by up to a day: for a film out in the last week with no US services on TMDB, JustWatch's.
+      let jw: JwProvider[] | undefined;
+      if (!m["watch/providers"]?.results?.["US"]?.flatrate?.length && isNewRelease(homeDate(m, wts))) {
+        jw = (await getJustWatchOffers(m.id, "US"))?.flatrate;
+      }
+      const now = currentEvents(m, wts, today, jw);
       if (!seen.has(id)) {
         // First look at this movie: note what is already true, send nothing.
         db.transaction(() => {

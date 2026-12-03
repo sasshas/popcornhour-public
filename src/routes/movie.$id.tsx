@@ -19,6 +19,7 @@ import { useState } from "react";
 import { movieQuery } from "@/lib/movie-query";
 import { SeeAllCast } from "@/components/media/CastGrid";
 import { FullPlotButton } from "@/components/media/FullPlot";
+import { NowPlayingHere } from "@/components/layout/NowPlayingBar";
 
 export const Route = createFileRoute("/movie/$id")({
   // A page opened directly is drawn on the server, which waits for the details. A tap inside the app does not wait:
@@ -206,6 +207,8 @@ function MoviePage() {
           </div>
 
           <div className="mt-4 md:mt-6 space-y-4 md:space-y-6">
+            {/* While this movie is playing on Plex: the Now playing card (nothing otherwise). */}
+            <NowPlayingHere mediaType="movie" tmdbId={m.id} />
             {m.genres && (
               <div className="flex flex-wrap gap-2">
                 {m.genres.map((g) => (

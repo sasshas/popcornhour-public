@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { tvCastQuery, tvQuery } from "@/lib/tv-query";
 import { CastPage } from "@/components/media/CastGrid";
 
-// A show's full cast from every season, opened from "See all" beside "Top cast" on its page. (The show page's row
+// A show's full cast and crew from every season, opened from "See all" beside "Top cast" on its page. (The show page's row
 // only has the latest season's regulars.) The name comes from the show's details, usually already here.
 export const Route = createFileRoute("/tv/$id_/cast")({
   beforeLoad: ({ params }) => {
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/tv/$id_/cast")({
     };
   },
   head: ({ loaderData }) => ({
-    meta: [{ title: `Cast${loaderData?.name ? ` · ${loaderData.name}` : ""} — Popcornhour` }],
+    meta: [{ title: `Cast & crew${loaderData?.name ? ` · ${loaderData.name}` : ""} — Popcornhour` }],
   }),
   component: TVCastPage,
 });
@@ -34,7 +34,7 @@ export const Route = createFileRoute("/tv/$id_/cast")({
 function TVCastPage() {
   const id = Number(Route.useParams().id);
   const known = Route.useLoaderData();
-  const { data: cast, isError, refetch } = useQuery({ ...tvCastQuery(id), ...(known.cast ? { initialData: known.cast } : {}) });
+  const { data: credits, isError, refetch } = useQuery({ ...tvCastQuery(id), ...(known.cast ? { initialData: known.cast } : {}) });
   const { data: show } = useQuery(tvQuery(id));
-  return <CastPage title={show?.name ?? known.name} cast={cast} isError={isError} onRetry={() => void refetch()} />;
+  return <CastPage title={show?.name ?? known.name} cast={credits?.cast} crew={credits?.crew} isError={isError} onRetry={() => void refetch()} />;
 }

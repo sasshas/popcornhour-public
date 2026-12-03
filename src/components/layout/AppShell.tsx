@@ -2,6 +2,7 @@ import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-r
 import { ArrowLeft, Home, Search, Library, Calendar, ListChecks, Settings } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useScrollHide } from "@/lib/use-scroll-hide";
+import { NowPlayingBar, useNowPlaying } from "./NowPlayingBar";
 
 const nav = [
   { to: "/", label: "Home", icon: Home },
@@ -120,6 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     /^\/tv\/[^/]+\/season\/[^/]+(\/episode\/[^/]+)?\/?$/.test(location.pathname);
   // The show a season or episode page belongs to, for the floating button that goes back to it.
   const showHome = /^\/tv\/([^/]+)\/season\//.exec(location.pathname)?.[1] ?? null;
+  const nowPlaying = useNowPlaying();
   // Remember where a show's own page sits in the history, for that button (see ShowHomeButton).
   const router = useRouter();
   const onShowPage = /^\/tv\/([^/]+)\/?$/.exec(location.pathname)?.[1] ?? null;
@@ -213,7 +215,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       )}
 
-      <main className={`flex-1 min-w-0 md:pt-0 md:pb-0 ${isDetail ? "pb-8" : "pb-36"} ${hideMobileHeader || hasHero || blankMobileHeader ? "pt-0" : "pt-14"}`}>
+      {/* What Plex is playing (only once PLEX_URL is set). On a phone it sits just above the bottom menu, so it goes
+          where the menu goes; the page leaves room for it at the bottom while it shows. */}
+      <NowPlayingBar hideOnPhone={isDetail} pathname={location.pathname} />
+
+      <main className={`flex-1 min-w-0 md:pt-0 md:pb-0 ${isDetail ? "pb-8" : nowPlaying.items.length ? "pb-56" : "pb-36"} ${hideMobileHeader || hasHero || blankMobileHeader ? "pt-0" : "pt-14"}`}>
         {/* Content column: stops pages (and their poster grids) stretching across very wide windows. */}
         <div className="mx-auto w-full max-w-[1400px]">{children}</div>
       </main>
