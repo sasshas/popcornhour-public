@@ -21,6 +21,7 @@ import { Route as CollectionIdRouteImport } from './routes/collection.$id'
 import { Route as ListsIndexRouteImport } from './routes/lists.index'
 import { Route as ListsListIdRouteImport } from './routes/lists.$listId'
 import { Route as MovieIdRouteImport } from './routes/movie.$id'
+import { Route as OriginalsServiceRouteImport } from './routes/originals.$service'
 import { Route as PersonIdRouteImport } from './routes/person.$id'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsAccountRouteImport } from './routes/settings.account'
@@ -101,6 +102,11 @@ const ListsListIdRoute = ListsListIdRouteImport.update({
 const MovieIdRoute = MovieIdRouteImport.update({
   id: '/movie/$id',
   path: '/movie/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OriginalsServiceRoute = OriginalsServiceRouteImport.update({
+  id: '/originals/$service',
+  path: '/originals/$service',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PersonIdRoute = PersonIdRouteImport.update({
@@ -224,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/collection/$id': typeof CollectionIdRoute
   '/lists/$listId': typeof ListsListIdRoute
   '/movie/$id': typeof MovieIdRoute
+  '/originals/$service': typeof OriginalsServiceRoute
   '/person/$id': typeof PersonIdRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -258,6 +265,7 @@ export interface FileRoutesByTo {
   '/collection/$id': typeof CollectionIdRoute
   '/lists/$listId': typeof ListsListIdRoute
   '/movie/$id': typeof MovieIdRoute
+  '/originals/$service': typeof OriginalsServiceRoute
   '/person/$id': typeof PersonIdRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -294,6 +302,7 @@ export interface FileRoutesById {
   '/collection/$id': typeof CollectionIdRoute
   '/lists/$listId': typeof ListsListIdRoute
   '/movie/$id': typeof MovieIdRoute
+  '/originals/$service': typeof OriginalsServiceRoute
   '/person/$id': typeof PersonIdRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -331,6 +340,7 @@ export interface FileRouteTypes {
     | '/collection/$id'
     | '/lists/$listId'
     | '/movie/$id'
+    | '/originals/$service'
     | '/person/$id'
     | '/settings/account'
     | '/settings/appearance'
@@ -365,6 +375,7 @@ export interface FileRouteTypes {
     | '/collection/$id'
     | '/lists/$listId'
     | '/movie/$id'
+    | '/originals/$service'
     | '/person/$id'
     | '/settings/account'
     | '/settings/appearance'
@@ -400,6 +411,7 @@ export interface FileRouteTypes {
     | '/collection/$id'
     | '/lists/$listId'
     | '/movie/$id'
+    | '/originals/$service'
     | '/person/$id'
     | '/settings/account'
     | '/settings/appearance'
@@ -436,6 +448,7 @@ export interface RootRouteChildren {
   CollectionIdRoute: typeof CollectionIdRoute
   ListsListIdRoute: typeof ListsListIdRoute
   MovieIdRoute: typeof MovieIdRoute
+  OriginalsServiceRoute: typeof OriginalsServiceRoute
   PersonIdRoute: typeof PersonIdRoute
   StudioIdRoute: typeof StudioIdRoute
   TvIdRoute: typeof TvIdRouteWithChildren
@@ -534,6 +547,13 @@ declare module '@tanstack/react-router' {
       path: '/movie/$id'
       fullPath: '/movie/$id'
       preLoaderRoute: typeof MovieIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/originals/$service': {
+      id: '/originals/$service'
+      path: '/originals/$service'
+      fullPath: '/originals/$service'
+      preLoaderRoute: typeof OriginalsServiceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/person/$id': {
@@ -737,6 +757,7 @@ const rootRouteChildren: RootRouteChildren = {
   CollectionIdRoute: CollectionIdRoute,
   ListsListIdRoute: ListsListIdRoute,
   MovieIdRoute: MovieIdRoute,
+  OriginalsServiceRoute: OriginalsServiceRoute,
   PersonIdRoute: PersonIdRoute,
   StudioIdRoute: StudioIdRoute,
   TvIdRoute: TvIdRouteWithChildren,

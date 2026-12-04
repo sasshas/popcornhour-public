@@ -1,4 +1,5 @@
 import { getCachedEntry, setCachedMany } from "./tmdb-cache.server.ts";
+import { wikiHeaders } from "./wiki-agent.server.ts";
 
 /**
  * Where an episode's Wikipedia button goes. Well-known episodes have an English article of their own; most others
@@ -11,7 +12,6 @@ export type EpisodeWiki = { url: string; kind: "episode" | "season" | "show" };
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // an episode's own article rarely moves
 const FALLBACK_TTL_MS = 3 * 24 * 60 * 60 * 1000; // a new episode or season may get its own article soon after airing
-const HEADERS = { "User-Agent": "Popcornhour/1.0 (self-hosted movie tracker)", Accept: "application/json" };
 const ITEM = /^Q\d+$/;
 
 /** The English Wikipedia address of each item that has one, by item. One request for all of them. */
@@ -20,7 +20,7 @@ async function enwikiUrls(items: string[]): Promise<Map<string, string>> {
   u.search = new URLSearchParams({
     action: "wbgetentities", ids: items.join("|"), props: "sitelinks/urls", sitefilter: "enwiki", format: "json",
   }).toString();
-  const res = await fetch(u, { headers: HEADERS, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(u, { headers: wikiHeaders(), signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status} from wikidata.org`);
   const r = (await res.json()) as { entities?: Record<string, { sitelinks?: { enwiki?: { url?: string } } }> };
   const out = new Map<string, string>();

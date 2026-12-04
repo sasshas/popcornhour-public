@@ -4,6 +4,9 @@ import { FloatingSheet } from "@/components/ui/floating-sheet";
 import { CountryRadioGroup } from "@/components/media/CountryRadioGroup";
 import { useMenuEdgeGap } from "@/hooks/use-fullscreen-mode";
 import { regionName } from "@/lib/region";
+import type { Original } from "@/hooks/use-originals";
+
+type OriginalKey = Original["service"];
 
 /**
  * The Filter button and the "Filters" panel it opens, shared by the Library and a list's page so the two look and
@@ -34,15 +37,87 @@ export function pickedGenresLabel(picked: readonly string[]): string {
   return picked.length === 1 ? picked[0] : "these genres";
 }
 
+/**
+ * Filters > Streaming originals (movies only): everything, only a service's own films ("Netflix Original"), or none
+ * of them. With "only", picking services narrows it to theirs (none picked = every service's).
+ */
+export type OriginalsShow = "all" | "only" | "hide";
+export type OriginalsFilter = { show: OriginalsShow; services: OriginalKey[] };
+export const NO_ORIGINALS_FILTER: OriginalsFilter = { show: "all", services: [] };
+
+/** A saved Originals choice, or the default when it is not the right shape. */
+export function readOriginalsFilter(v: unknown): OriginalsFilter {
+  if (!v || typeof v !== "object") return NO_ORIGINALS_FILTER;
+  const o = v as Partial<OriginalsFilter>;
+  const show: OriginalsShow = o.show === "only" || o.show === "hide" ? o.show : "all";
+  const services = Array.isArray(o.services)
+    ? o.services.filter((s): s is OriginalKey => typeof s === "string" && s in ORIGINAL_NAMES)
+    : [];
+  return { show, services };
+}
+
+/** The services' names, in the order the chips show them. */
+export const ORIGINAL_NAMES: Record<OriginalKey, string> = {
+  netflix: "Netflix",
+  apple: "Apple TV",
+  prime: "Prime Video",
+  disney: "Disney+",
+  hbo: "HBO Max",
+  paramount: "Paramount+",
+  peacock: "Peacock",
+  hulu: "Hulu",
+  mgm: "MGM+",
+  starz: "Starz",
+};
+
+/**
+ * The rows the Originals filter leaves. `originalOf` gives a row's answer: an original, null (not one, or a show), or
+ * undefined while it is still being looked up (left out under "only", kept under "hide").
+ */
+export function withOriginals<T>(
+  rows: T[],
+  originalOf: (row: T) => Original | null | undefined,
+  f: OriginalsFilter,
+): T[] {
+  if (f.show === "all") return rows;
+  if (f.show === "hide") return rows.filter((r) => !originalOf(r));
+  const picked = new Set(f.services);
+  return rows.filter((r) => {
+    const o = originalOf(r);
+    return !!o && (picked.size === 0 || picked.has(o.service));
+  });
+}
+
+/** How many of `rows` are each service's originals (for the chips' tooltips and which chips show). */
+export function originalCounts<T>(rows: readonly T[], originalOf: (row: T) => Original | null | undefined) {
+  const out = new Map<OriginalKey, number>();
+  for (const r of rows) {
+    const o = originalOf(r);
+    if (o) out.set(o.service, (out.get(o.service) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** "Netflix originals", "Originals", "No originals": the Filter button's tag and the empty grid's message. */
+export function originalsLabel(f: OriginalsFilter): string | null {
+  if (f.show === "hide") return "No originals";
+  if (f.show !== "only") return null;
+  return f.services.length === 1 ? `${ORIGINAL_NAMES[f.services[0]]} originals` : "Originals";
+}
+
 export function FilterButton({
   onClick,
   pickedGenres,
   region,
+  originals,
 }: {
   onClick: () => void;
   pickedGenres: readonly string[];
   region: string | null;
+  /** The Originals filter in use, if any (shown as a tag). */
+  originals?: OriginalsFilter | null;
 }) {
+  const origTag = originals ? originalsLabel(originals) : null;
   return (
     <button
       type="button"
@@ -55,6 +130,11 @@ export function FilterButton({
       {pickedGenres.length > 0 && (
         <span className="max-w-28 truncate rounded-full bg-primary text-primary-foreground px-1.5 text-[10px] font-semibold">
           {pickedGenres.length === 1 ? pickedGenres[0] : `${pickedGenres.length} genres`}
+        </span>
+      )}
+      {origTag && (
+        <span className="max-w-28 truncate rounded-full bg-primary text-primary-foreground px-1.5 text-[10px] font-semibold">
+          {origTag}
         </span>
       )}
       {region && <span className="rounded-full bg-primary/15 text-primary px-1.5 text-[10px] font-semibold">{region}</span>}
@@ -88,9 +168,19 @@ export function FiltersSheet({
   genresLoading,
   region,
   onClearAll,
+  originals,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Filters > Streaming originals (movies only); none when absent. */
+  originals?: {
+    filter: OriginalsFilter;
+    onChange: (f: OriginalsFilter) => void;
+    /** How many titles here are each service's originals. */
+    counts: ReadonlyMap<OriginalKey, number>;
+    /** Still being looked up. */
+    loading: boolean;
+  } | null;
   /** The "Released means" picker at the top (on the pills it changes); none when absent. */
   releasedMeans?: ReleasedMeans | null;
   genres: readonly (readonly [string, number])[];
@@ -103,7 +193,7 @@ export function FiltersSheet({
   onClearAll: () => void;
 }) {
   const menuEdgeGap = useMenuEdgeGap(); // keeps the country menu clear of the status bar in fullscreen
-  const canClear = pickedGenres.length > 0 || !!releasedMeans?.anywhere;
+  const canClear = pickedGenres.length > 0 || !!releasedMeans?.anywhere || (!!originals && originals.filter.show !== "all");
   return (
     <FloatingSheet
       open={open}
@@ -151,6 +241,7 @@ export function FiltersSheet({
             </p>
           </section>
         )}
+        {originals && <OriginalsSection {...originals} />}
         <section>
           <h3 className="mb-3 text-base font-semibold">Genres</h3>
           {genres.length === 0 ? (
@@ -203,5 +294,94 @@ export function FiltersSheet({
         </section>
       </div>
     </FloatingSheet>
+  );
+}
+
+const ORIGINALS_SHOW = [
+  { show: "all", label: "Everything" },
+  { show: "only", label: "Originals only" },
+  { show: "hide", label: "Hide originals" },
+] as const;
+
+/** Filters > Streaming originals: Everything / Originals only / Hide originals, then (with "only") the services. */
+function OriginalsSection({
+  filter,
+  onChange,
+  counts,
+  loading,
+}: {
+  filter: OriginalsFilter;
+  onChange: (f: OriginalsFilter) => void;
+  counts: ReadonlyMap<OriginalKey, number>;
+  loading: boolean;
+}) {
+  // Services with an original here, plus any picked one (so it can be unpicked).
+  const services = (Object.keys(ORIGINAL_NAMES) as OriginalKey[]).filter(
+    (s) => (counts.get(s) ?? 0) > 0 || filter.services.includes(s),
+  );
+  return (
+    <section>
+      <h3 className="mb-3 text-base font-semibold">Streaming originals</h3>
+      <div className="grid grid-cols-3 gap-1 rounded-2xl bg-white/[0.07] p-1" role="radiogroup" aria-label="Streaming originals">
+        {ORIGINALS_SHOW.map((o) => {
+          const on = filter.show === o.show;
+          return (
+            <button
+              key={o.show}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => !on && onChange({ ...filter, show: o.show })}
+              className={[
+                "rounded-xl px-2 py-2.5 text-[14px] font-medium leading-tight transition active:scale-95",
+                on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+      {filter.show === "only" && (
+        <div className="mt-3">
+          {services.length === 0 ? (
+            <p className="px-1 text-sm text-muted-foreground">{loading ? "Loading…" : "No originals here"}</p>
+          ) : (
+            <>
+              <p className="mb-2 px-1 text-xs text-muted-foreground">Which service (none picked = all of them)</p>
+              <div className="flex flex-wrap gap-2">
+                {services.map((s) => {
+                  const on = filter.services.includes(s);
+                  const n = counts.get(s) ?? 0;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={on}
+                      title={`${n} ${n === 1 ? "movie" : "movies"}`}
+                      onClick={() =>
+                        onChange({
+                          ...filter,
+                          services: on ? filter.services.filter((x) => x !== s) : [...filter.services, s],
+                        })
+                      }
+                      className={[
+                        "rounded-xl px-3.5 py-2 text-[15px] font-medium transition active:scale-95",
+                        on ? "bg-primary text-primary-foreground" : "bg-white/[0.07] hover:bg-white/[0.13]",
+                      ].join(" ")}
+                    >
+                      {ORIGINAL_NAMES[s]}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <p className="mt-2 px-1 text-xs text-muted-foreground">
+        A streaming service&apos;s own films, from Wikipedia&apos;s lists and who made them.
+      </p>
+    </section>
   );
 }

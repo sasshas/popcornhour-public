@@ -53,6 +53,8 @@ export function getDb(): Database.Database {
   void import("./plex.server.ts").then((m) => m.startPlexWatcher()).catch(() => {});
   // And the hourly refresh of which movies can be watched at home yet, so the Library never waits on old answers.
   void import("./availability-job.server.ts").then((m) => m.startAvailabilityScheduler()).catch(() => {});
+  // And the weekly read of Wikipedia's streaming-originals lists, plus each library movie's "Original" answer.
+  void import("./originals.server.ts").then((m) => m.startOriginalsScheduler()).catch(() => {});
   return db;
 }
 

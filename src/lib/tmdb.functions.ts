@@ -338,6 +338,15 @@ export const getWhenToStreamMonth = createServerFn({ method: "GET" })
     await mapLimit([...bySlug.values()], 6, async (e) => {
       ids.set(e.slug, await matchWtsEntry(e));
     });
+    // The streaming service's logo (TMDB's, US), for the bottom left of the Calendar's posters.
+    let logos = new Map<string, string | null>();
+    try {
+      const { serviceLogoByName } = await import("@/server/justwatch.server");
+      const names = entries.map((e) => e.details?.svodPlatform).filter((n): n is string => !!n);
+      logos = await serviceLogoByName(names);
+    } catch {
+      // posters just go without the logo
+    }
 
     return {
       available: true as const,
@@ -353,6 +362,7 @@ export const getWhenToStreamMonth = createServerFn({ method: "GET" })
         tmdbPoster: ids.get(e.slug)?.poster_path ?? null,
         tmdbDate: ids.get(e.slug)?.release_date ?? null,
         details: e.details,
+        svodLogo: e.details?.svodPlatform ? (logos.get(e.details.svodPlatform) ?? null) : null,
       })),
     };
   });
@@ -369,10 +379,22 @@ export const searchMulti = createServerFn({ method: "GET" })
 export const getMovie = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ id: z.number().int().positive() }).parse(d))
   .handler(async ({ data }) => {
-    return tmdb<MovieDetails>(`/movie/${data.id}`, {
+    const m = await tmdb<MovieDetails & import("@/server/originals.server").TmdbMovie>(`/movie/${data.id}`, {
       // keywords: TMDB tags films with a scene during or after the credits (see creditsScenes in movie.$id.tsx).
-      append_to_response: "credits,videos,recommendations,release_dates,reviews,keywords",
+      // external_ids and watch/providers: for "Netflix Original" (see originals.server.ts), worked out here so the
+      // label comes with the page rather than a moment after it.
+      append_to_response: "credits,videos,recommendations,release_dates,reviews,keywords,external_ids,watch/providers",
     });
+    let original: import("@/server/originals.server").OriginalInfo | null = null;
+    try {
+      const { originalFromDetails } = await import("@/server/originals.server");
+      original = await originalFromDetails(data.id, m);
+    } catch {
+      // the label is extra: the page still opens without it
+    }
+    // Only what the page uses goes back to the browser.
+    const { "watch/providers": _providers, external_ids: _ids, ...details } = m;
+    return { ...details, original } as MovieDetails & { original: typeof original };
   });
 
 export type TraktComment = {
@@ -1519,3 +1541,53 @@ export const getProviderBadges = createServerFn({ method: "POST" })
       }
     });
   });
+
+/**
+ * For a batch of movie IDs, whether each is a streaming service's own film ("Netflix Original"), from Wikipedia's
+ * lists, TMDB's studios and US services (see originals.server.ts). Saved a week per movie; the Library's and lists'
+ * movies are kept checked in the background, so this is usually a database read.
+ */
+export const getOriginals = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ ids: z.array(z.number().int().positive()).max(500) }).parse(d))
+  .handler(async ({ data }) => {
+    const { getOriginals: lookUp } = await import("@/server/originals.server");
+    const res = await lookUp(data.ids);
+    return data.ids.map((tmdbId) => ({ tmdbId, original: res.get(tmdbId) ?? null }));
+  });
+
+/**
+ * Streaming originals dated in one month on Wikipedia's lists (a month alone counts as its last day), for the
+ * Calendar. See calendarOriginals in originals.server.ts.
+ */
+export const getCalendarOriginals = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }).parse(d))
+  .handler(async ({ data }) => {
+    const { calendarOriginals } = await import("@/server/originals.server");
+    try {
+      return await calendarOriginals(data.month);
+    } catch {
+      return []; // extra posters: the Calendar still works without them
+    }
+  });
+
+/**
+ * One streaming service's whole list of original films (released and still to come, dated or not), and every
+ * service's counts, for the Originals page. See originalsPage in originals.server.ts.
+ */
+export const getOriginalsPage = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ service: z.string().regex(/^[a-z0-9]{2,20}$/) }).parse(d))
+  .handler(async ({ data }) => {
+    const { originalsPage, ORIGINAL_SERVICES } = await import("@/server/originals.server");
+    const service = (data.service in ORIGINAL_SERVICES ? data.service : "netflix") as keyof typeof ORIGINAL_SERVICES;
+    return { service, ...(await originalsPage(service)) };
+  });
+
+/** Home's "Streaming originals" row: the next dated originals across all services, soonest first. */
+export const getUpcomingOriginals = createServerFn({ method: "GET" }).handler(async () => {
+  const { upcomingOriginals } = await import("@/server/originals.server");
+  try {
+    return await upcomingOriginals(20);
+  } catch {
+    return []; // the row is extra: Home still works without it
+  }
+});

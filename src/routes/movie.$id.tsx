@@ -20,6 +20,8 @@ import { movieQuery } from "@/lib/movie-query";
 import { SeeAllCast } from "@/components/media/CastGrid";
 import { FullPlotButton } from "@/components/media/FullPlot";
 import { NowPlayingHere } from "@/components/layout/NowPlayingBar";
+import { OriginalChip, originalNote } from "@/components/media/OriginalChip";
+import type { Original } from "@/hooks/use-originals";
 
 export const Route = createFileRoute("/movie/$id")({
   // A page opened directly is drawn on the server, which waits for the details. A tap inside the app does not wait:
@@ -91,6 +93,8 @@ function MoviePage() {
   if (!m && error) throw error; // shown by the app's error page
   if (!m) return <DetailSkeleton layout="movie" />;
   const trailer = m.videos?.results.find((v) => v.site === "YouTube" && v.type === "Trailer" && v.official) ?? m.videos?.results.find((v) => v.site === "YouTube" && v.type === "Trailer");
+  // "Netflix Original" and the like, worked out with the details (null when it is not one).
+  const original = (m as { original?: Original | null }).original ?? null;
   // Director(s) from the credits that already come with the movie. (A film can have several; one person can be
   // listed twice, so keep each id once.)
   const directors = (m.credits?.crew ?? []).filter(
@@ -209,11 +213,17 @@ function MoviePage() {
           <div className="mt-4 md:mt-6 space-y-4 md:space-y-6">
             {/* While this movie is playing on Plex: the Now playing card (nothing otherwise). */}
             <NowPlayingHere mediaType="movie" tmdbId={m.id} />
-            {m.genres && (
-              <div className="flex flex-wrap gap-2">
-                {m.genres.map((g) => (
-                  <span key={g.id} className="text-xs rounded-full bg-surface border border-border px-3 py-1">{g.name}</span>
-                ))}
+            {(!!m.genres?.length || !!original) && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {original && <OriginalChip original={original} />}
+                  {m.genres?.map((g) => (
+                    <span key={g.id} className="text-xs rounded-full bg-surface border border-border px-3 py-1">{g.name}</span>
+                  ))}
+                </div>
+                {original && originalNote(original) && (
+                  <p className="text-xs text-muted-foreground">{originalNote(original)}</p>
+                )}
               </div>
             )}
             <RatingsBar imdbId={m.imdb_id} mediaType="movie" tmdbScore={m.vote_average} tmdbVotes={m.vote_count} />

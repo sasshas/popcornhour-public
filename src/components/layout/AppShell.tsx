@@ -1,7 +1,7 @@
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Home, Search, Library, Calendar, ListChecks, Settings } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useScrollHide } from "@/lib/use-scroll-hide";
+import { STATUS_BAR_PX, useFullscreenMode } from "@/hooks/use-fullscreen-mode";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { NowPlayingBar, useNowPlaying } from "./NowPlayingBar";
 
 const nav = [
@@ -86,10 +86,8 @@ const FLOAT_PILL =
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { location } = useRouterState();
-  // The phone's top bar slides away while you scroll down and comes back, as see-through glass, the moment you
-  // scroll up. A new page always starts with it showing.
-  // Coming Back to a page you had scrolled down, it is already hidden when the page appears (`barInstant`).
-  const { hidden: barHidden, scrolled, instant: barInstant } = useScrollHide(location.pathname);
+  // (There is no phone top bar any more: the user asked for it to go on 4 Dec 2026. Every page has its own Back
+  // button or the bottom menu, and search is in the bottom menu.)
   // The menu entry that is lit up. Home also covers the "See more" pages (/browse/...), which belong to it.
   const isActiveAt = (path: string, to: string) =>
     path === to || (to !== "/" && path.startsWith(to)) || (to === "/" && path.startsWith("/browse/"));
@@ -104,11 +102,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     const id = requestAnimationFrame(() => setPillPath(resolvedPath));
     return () => cancelAnimationFrame(id);
   }, [resolvedPath]);
-  // The Library and the Calendar have no phone top bar of their own from here: each draws its own controls bar.
-  const hideMobileHeader = location.pathname.startsWith("/library") || location.pathname.startsWith("/calendar");
-  // My Lists, inside a list (/lists, /lists/<id>), every Settings page and Search the phone has no top bar either,
-  // and the page moves up into its space.
-  const blankMobileHeader = /^\/(lists|settings|search)(\/|$)/.test(location.pathname);
+  // The pages that leave room at the top themselves (each in its own way): the Library and the Calendar (their
+  // controls bars), My Lists and a list, every Settings page and Search.
+  const ownTop = /^\/(library|calendar|lists|settings|search)(\/|$)/.test(location.pathname);
+  // In fullscreen (Settings > Appearance) the phone's status bar sits over the top of the page.
+  const fullscreen = useFullscreenMode();
   // On a movie / show / season / person page the phone's bottom menu gets out of the way (the top bar
   // gets a back arrow instead). The desktop sidebar is unaffected.
   const isDetail = /^\/(movie|tv|person)\//.test(location.pathname);
@@ -180,46 +178,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Mobile top bar (every other page except the Library) */}
-      {!hideMobileHeader && !hasHero && !blankMobileHeader && (
-      <header
-        data-scrolled={scrolled || undefined}
-        className={[
-          "md:hidden fixed top-0 inset-x-0 z-40 origin-top border-b",
-          barInstant ? "transition-none" : "transition-[clip-path,opacity,background-color] duration-[350ms]",
-          // Leaving: folds up into its own top edge (the bottom edge rises to the top) while fading. Returning: unfolds
-          // back down.
-          barHidden
-            ? "pointer-events-none [clip-path:inset(0_0_100%_0)] opacity-0 ease-in"
-            : "[clip-path:inset(0)] opacity-100 ease-out",
-          // At the top of the page it is the usual solid-ish bar; once you have scrolled it is clear glass.
-          scrolled ? "border-white/10 bg-background/30 backdrop-blur-xl" : "border-border bg-background/80 backdrop-blur-md",
-        ].join(" ")}
-      >
-        <div className="flex items-center justify-between px-4 h-14">
-          <div className="flex items-center gap-2">
-            {isDetail && (
-              <BackButton className="-ml-2 size-9 grid place-items-center rounded-full hover:bg-surface">
-                <ArrowLeft className="size-5" />
-              </BackButton>
-            )}
-            <Link to="/" className="flex items-center gap-2">
-              <img src="/favicon.svg" alt="" className="size-7" />
-              <span className="font-semibold tracking-tight">Popcornhour</span>
-            </Link>
-          </div>
-          <Link to="/search" className="size-9 grid place-items-center rounded-full hover:bg-surface">
-            <Search className="size-5" />
-          </Link>
-        </div>
-      </header>
-      )}
-
       {/* What Plex is playing (only once PLEX_URL is set). On a phone it sits just above the bottom menu, so it goes
           where the menu goes; the page leaves room for it at the bottom while it shows. */}
       <NowPlayingBar hideOnPhone={isDetail} pathname={location.pathname} />
 
-      <main className={`flex-1 min-w-0 md:pt-0 md:pb-0 ${isDetail ? "pb-8" : nowPlaying.items.length ? "pb-56" : "pb-36"} ${hideMobileHeader || hasHero || blankMobileHeader ? "pt-0" : "pt-14"}`}>
+      {/* The other pages (See more, Originals, a studio, a collection, Cast & crew) start just below the phone's
+          status bar: its height in fullscreen (Settings > Appearance), else the notch's safe area. */}
+      <main
+        className={`flex-1 min-w-0 md:pt-0 md:pb-0 ${isDetail ? "pb-8" : nowPlaying.items.length ? "pb-56" : "pb-36"} ${ownTop || hasHero ? "pt-0" : "pt-[max(var(--status-gap),env(safe-area-inset-top))]"}`}
+        style={{ "--status-gap": fullscreen ? `${STATUS_BAR_PX}px` : "0px" } as CSSProperties}
+      >
         {/* Content column: stops pages (and their poster grids) stretching across very wide windows. */}
         <div className="mx-auto w-full max-w-[1400px]">{children}</div>
       </main>

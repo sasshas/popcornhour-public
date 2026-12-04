@@ -59,6 +59,15 @@ export function setCachedMany(entries: [key: string, value: unknown][]): void {
   });
 }
 
+/** Forget these keys (their next read is a miss). */
+export function deleteCached(keys: string[]): void {
+  const db = getDb();
+  for (let i = 0; i < keys.length; i += CHUNK) {
+    const part = keys.slice(i, i + CHUNK);
+    db.prepare(`DELETE FROM tmdb_cache WHERE key IN (${part.map(() => "?").join(",")})`).run(...part);
+  }
+}
+
 /** One cached value with the time it was stored, for callers that decide freshness themselves. */
 export function getCachedEntry<T>(key: string): { value: T; fetchedAt: number } | null {
   const row = getDb().prepare(`SELECT data, fetched_at FROM tmdb_cache WHERE key = ?`).get(key) as

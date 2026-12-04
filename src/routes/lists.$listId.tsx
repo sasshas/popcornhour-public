@@ -28,7 +28,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
 import { useRegion } from "@/hooks/use-region";
-import { FilterButton, FiltersSheet, genreCounts, pickedGenresLabel, withGenres } from "@/components/media/FiltersSheet";
+import {
+  FilterButton, FiltersSheet, NO_ORIGINALS_FILTER, genreCounts, originalCounts, originalsLabel, pickedGenresLabel,
+  readOriginalsFilter, withGenres, withOriginals, type OriginalsFilter,
+} from "@/components/media/FiltersSheet";
+import { useOriginalsMap } from "@/hooks/use-originals";
 import { listLibrary } from "@/lib/library.functions";
 import { availabilityRefetch, getMoviesAvailability } from "@/lib/tmdb.functions";
 import { getList, updateList, deleteList, removeManyFromList } from "@/lib/lists.functions";
@@ -133,6 +137,9 @@ function readSorts(): Record<ReleaseFilter, SortChoice> {
 // whose saved choice is not carried over.)
 const CINEMA_KEY = "cx:list-cinema-counts";
 
+// Filters > Streaming originals, remembered on this device for every list (it is about the films, not the list).
+const ORIGINALS_KEY = "cx:list-originals";
+
 // Filters > Genres: the genres picked on each list, remembered on this device ({ [list id]: ["Comedy", ...] }). Kept
 // per list, since each list holds different things. A title shows when it has any of them.
 const GENRES_KEY = "cx:list-genres";
@@ -181,6 +188,8 @@ let lastView: {
   cinemaCounts: boolean;
   /** The genres picked on this list (Filters > Genres). */
   genres: string[];
+  /** Filters > Streaming originals. */
+  originals: OriginalsFilter;
   /** How many posters were drawn, and for which view (pill, sort, filters), so Back can scroll to where you were. */
   more: { key: string; n: number };
 } | null = null;
@@ -361,6 +370,25 @@ function ListDetailPage() {
   const toggleGenre = (g: string, on: boolean) =>
     setPickedGenres(on ? [...pickedGenres.filter((x) => x !== g), g] : pickedGenres.filter((x) => x !== g));
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [originalsFilter, setOriginalsFilterState] = useState<OriginalsFilter>(lastView?.originals ?? NO_ORIGINALS_FILTER);
+  useEffect(() => {
+    if (lastView) return; // already known (read on an earlier visit while the app has been open)
+    try {
+      setOriginalsFilterState(readOriginalsFilter(JSON.parse(localStorage.getItem(ORIGINALS_KEY) ?? "null")));
+    } catch {
+      /* nothing saved, or no storage */
+    }
+  }, []);
+  const setOriginalsFilter = (f: OriginalsFilter) => {
+    setOriginalsFilterState(f);
+    setSelected(new Set()); // what was picked may no longer be showing
+    try {
+      localStorage.setItem(ORIGINALS_KEY, JSON.stringify(f));
+    } catch {
+      /* not saved; still applies now */
+    }
+  };
+  const originalsOn = originalsFilter.show !== "all";
   const [sorts, setSorts] = useState<Record<ReleaseFilter, SortChoice>>(lastView?.sorts ?? DEFAULT_SORTS);
   // Read after mount so the server and first browser render agree (not needed once known: see `lastView`).
   useEffect(() => {
@@ -373,8 +401,8 @@ function ListDetailPage() {
   const ownEntry = useRef<string | undefined>(undefined);
   useEffect(() => {
     ownEntry.current ??= historyEntry();
-    lastView = { listId, entry: ownEntry.current, releaseFilter, sorts, cinemaCounts, genres: pickedGenres, more };
-  }, [listId, releaseFilter, sorts, cinemaCounts, pickedGenres, more]);
+    lastView = { listId, entry: ownEntry.current, releaseFilter, sorts, cinemaCounts, genres: pickedGenres, originals: originalsFilter, more };
+  }, [listId, releaseFilter, sorts, cinemaCounts, pickedGenres, originalsFilter, more]);
   // The sort of the pill that is showing (its default if what is saved is not offered there).
   const sort = sortsFor(releaseFilter, cinemaCounts).some((s) => s.value === sorts[releaseFilter].sortKey)
     ? sorts[releaseFilter]
@@ -560,8 +588,21 @@ function ListDetailPage() {
     () => genreCounts(pillItems, (it) => getGenres(it.media_type, it.tmdb_id), pickedGenres),
     [pillItems, getGenres, pickedGenres],
   );
+  // Which of this pill's movies are a streaming service's own films (shows never are). Asked only while the Originals
+  // filter is in use or the Filters panel is open; usually already saved by the server's background check.
+  const pillMovieIds = useMemo(
+    () => pillItems.filter((it) => it.media_type === "movie").map((it) => it.tmdb_id),
+    [pillItems],
+  );
+  const { get: getOriginal, loading: originalsLoading } = useOriginalsMap(pillMovieIds, originalsOn || filtersOpen);
+  const originalOf = useCallback(
+    (it: ListItem) => (it.media_type === "movie" ? getOriginal(it.tmdb_id) : null),
+    [getOriginal],
+  );
+  const originalOptions = useMemo(() => originalCounts(pillItems, originalOf), [pillItems, originalOf]);
   const shownItems = useMemo(() => {
-    const filtered = [...withGenres(pillItems, (it) => getGenres(it.media_type, it.tmdb_id), pickedGenres)];
+    const byGenre = withGenres(pillItems, (it) => getGenres(it.media_type, it.tmdb_id), pickedGenres);
+    const filtered = [...(originalsOn ? withOriginals(byGenre, originalOf, originalsFilter) : byGenre)];
     const dir = sortDir === "asc" ? 1 : -1;
     // Items with nothing to sort by (no date, no Rotten Tomatoes score, never watched) go last, whichever direction is chosen.
     const byMaybe = <T,>(a: T | null, b: T | null, cmp: (x: T, y: T) => number) =>
@@ -593,9 +634,9 @@ function ListDetailPage() {
           return dir * (Date.parse(a.added_at ?? "") - Date.parse(b.added_at ?? "") || 0);
       }
     });
-  }, [pillItems, pickedGenres, getGenres, dateOf, sortKey, sortDir, getRt, libByKey, upcomingDatesOf, releaseFilter]);
+  }, [pillItems, pickedGenres, getGenres, originalsOn, originalOf, originalsFilter, dateOf, sortKey, sortDir, getRt, libByKey, upcomingDatesOf, releaseFilter]);
   // Only the first `shownCount` are drawn; the rest follow as you scroll near the end.
-  const viewKey = `${releaseFilter}|${sortKey}|${sortDir}|${cinemaCounts}|${pickedGenres.join(",")}`;
+  const viewKey = `${releaseFilter}|${sortKey}|${sortDir}|${cinemaCounts}|${pickedGenres.join(",")}|${originalsLabel(originalsFilter) ?? ""}|${originalsFilter.services.join(",")}`;
   const shownCount = more.key === viewKey ? more.n : PAGE_SIZE;
 
   // Still checking who is signed in (the list is not fetched until then), or fetching it: show Loading,
@@ -727,7 +768,12 @@ function ListDetailPage() {
             {gridWaiting ? " " : `${shownItems.length} ${shownItems.length === 1 ? "item" : "items"}`}
           </span>
           <div className="ml-auto flex items-center gap-2">
-            <FilterButton onClick={() => setFiltersOpen(true)} pickedGenres={pickedGenres} region={region} />
+            <FilterButton
+              onClick={() => setFiltersOpen(true)}
+              pickedGenres={pickedGenres}
+              region={region}
+              originals={originalsFilter}
+            />
             <FiltersSheet
               open={filtersOpen}
               onOpenChange={setFiltersOpen}
@@ -737,9 +783,11 @@ function ListDetailPage() {
               onToggleGenre={toggleGenre}
               genresLoading={datesLoading}
               region={region}
+              originals={{ filter: originalsFilter, onChange: setOriginalsFilter, counts: originalOptions, loading: originalsLoading }}
               onClearAll={() => {
                 setPickedGenres([]);
                 if (releaseFilter !== "all" && cinemaCounts) setCinemaCounts(false);
+                if (originalsOn) setOriginalsFilter(NO_ORIGINALS_FILTER);
               }}
             />
             <DropdownMenu>
@@ -785,8 +833,18 @@ function ListDetailPage() {
               <Download className="size-4" /> Import
             </button>
           </div>
-        ) : gridWaiting ? (
+        ) : gridWaiting || (originalsOn && originalsLoading) ? (
           <p className="py-10 text-center text-sm text-muted-foreground">Loading…</p>
+        ) : shownItems.length === 0 && originalsOn ? (
+          <div className="rounded-2xl border border-dashed border-border p-12 text-center">
+            <p className="text-muted-foreground">
+              Nothing here with the filter &ldquo;{originalsLabel(originalsFilter)}&rdquo;
+              {pickedGenres.length > 0 ? ` in ${pickedGenresLabel(pickedGenres)}` : ""}.
+            </p>
+            <button type="button" onClick={() => setOriginalsFilter(NO_ORIGINALS_FILTER)} className="text-primary hover:underline text-sm">
+              Show everything
+            </button>
+          </div>
         ) : shownItems.length === 0 && pickedGenres.length > 0 ? (
           <div className="rounded-2xl border border-dashed border-border p-12 text-center">
             <p className="text-muted-foreground">Nothing here in {pickedGenresLabel(pickedGenres)}.</p>

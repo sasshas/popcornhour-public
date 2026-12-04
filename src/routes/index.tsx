@@ -1,11 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
-import { getHomeFeed } from "@/lib/tmdb.functions";
-import { MediaRail } from "@/components/media/MediaRail";
+import { useQuery, useSuspenseQuery, queryOptions } from "@tanstack/react-query";
+import { getHomeFeed, getUpcomingOriginals } from "@/lib/tmdb.functions";
+import { MediaRail, SEE_MORE_CLASS } from "@/components/media/MediaRail";
+import { ReleaseDateBadge, shortDate } from "@/components/media/ReleaseDateBadge";
+import type { MediaItem } from "@/lib/tmdb";
 import { Link } from "@tanstack/react-router";
 import { img, titleOf, yearOf } from "@/lib/tmdb";
-import { Play, Info } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRight, Play, Info } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { isFreshVisit } from "@/lib/nav-action";
 
 const homeQuery = queryOptions({
@@ -112,7 +114,55 @@ function Home() {
         {RAILS.slice(0, stage <= 1 ? 2 : stage + 1).map((r) => (
           <MediaRail key={r.key} title={r.title} items={data[r.key]} seeMore={r.seeMore} limit={stage === 0 ? 5 : undefined} />
         ))}
+        {stage >= ALL_DRAWN && <OriginalsRail />}
       </div>
     </div>
+  );
+}
+
+/**
+ * The last row: the next streaming originals with a date, across the services (src/server/originals.server.ts), each
+ * with its date. Last on the page, so it arriving a moment after the rest moves nothing. See more opens the Originals
+ * page (Netflix's to start with; the others are a tap away there).
+ */
+function OriginalsRail() {
+  const { data } = useQuery({
+    queryKey: ["upcoming-originals"],
+    queryFn: () => getUpcomingOriginals(),
+    staleTime: 1000 * 60 * 30,
+  });
+  const items = useMemo(
+    () =>
+      (data ?? []).map(
+        (f) => ({ id: f.tmdbId!, media_type: "movie", title: f.title, poster_path: f.poster, release_date: f.date ?? undefined }) as MediaItem,
+      ),
+    [data],
+  );
+  const dates = useMemo(() => new Map((data ?? []).map((f) => [f.tmdbId!, f])), [data]);
+  return (
+    <MediaRail
+      title="Streaming originals"
+      items={items}
+      libraryLook
+      seeMoreLink={
+        <Link to="/originals/$service" params={{ service: "netflix" }} className={SEE_MORE_CLASS}>
+          See more
+          <ChevronRight className="size-4" />
+        </Link>
+      }
+      bottomLeftOf={(it) => {
+        const f = dates.get(it.id);
+        if (!f?.date) return null;
+        // The Library's streaming-date badge. A month alone (no day yet) shows as just the month ("Jan"); the
+        // service is on the poster's Original pill below.
+        return (
+          <ReleaseDateBadge
+            date={f.date}
+            kind="digital"
+            text={f.exact ? undefined : shortDate(f.date).replace(/^\d+ /, "")}
+          />
+        );
+      }}
+    />
   );
 }

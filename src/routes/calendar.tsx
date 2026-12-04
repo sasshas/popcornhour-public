@@ -8,7 +8,7 @@ import { useScrollHide } from "@/lib/use-scroll-hide";
 import { useShowTitles } from "@/hooks/use-show-titles";
 import { STATUS_BAR_PX, useFullscreenMode } from "@/hooks/use-fullscreen-mode";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { getMovie, getReleaseCalendar, getWhenToStreamMonth } from "@/lib/tmdb.functions";
+import { getCalendarOriginals, getMovie, getReleaseCalendar, getWhenToStreamMonth } from "@/lib/tmdb.functions";
 import { TrailerButton } from "@/components/media/TrailerButton";
 import { img } from "@/lib/tmdb";
 import { countryChoices, regionName, storeRegion } from "@/lib/region";
@@ -58,6 +58,8 @@ type Tile = {
   note?: string;
   /** Streaming calendar only: how it arrives that day, for the badge on the poster. */
   via?: "svod" | "vod";
+  /** The service it streams on (US), for the logo bottom left while your country lists none yet. */
+  service?: { name: string; logo: string | null } | null;
   wts?: WtsEntry;
 };
 
@@ -153,8 +155,10 @@ const DaySections = memo(function DaySections({
                     <div className="grid h-full w-full place-items-center text-muted-foreground"><Film className="size-8" /></div>
                   )}
                 </div>
-                {/* On your watchlist / watched / in one of your lists, like the Library's poster grid. */}
-                {t.tmdbId && <PosterBadges mediaType="movie" tmdbId={t.tmdbId} statusOnly />}
+                {/* Top right: on your watchlist / watched / in one of your lists, like the Library's poster grid. Bottom
+                    left: the services it streams on, or the one it is coming to, and "Original" for a service's own
+                    film, as on the Library's Upcoming posters. No score: the top left is the badge below. */}
+                {t.tmdbId && <PosterBadges mediaType="movie" tmdbId={t.tmdbId} noScore service={t.service} />}
                 {/* Top left: how it arrives (streaming service, or rent / buy). */}
                 {t.via && <ViaBadge via={t.via} />}
                 </div>
@@ -279,37 +283,73 @@ function CalendarPage() {
     }
   };
 
+  // 3. Streaming services' own films with a release date (or month) this month on Wikipedia's lists, which neither
+  //    source above may list yet. A month alone is put on its last day until the day is known.
+  const fetchOriginals = useServerFn(getCalendarOriginals);
+  const originalsQuery = useQuery({
+    queryKey: ["calendar-originals", mKey],
+    queryFn: () => fetchOriginals({ data: { month: mKey } }),
+    enabled: kind === "streaming",
+    staleTime: 1000 * 60 * 30,
+  });
+  const originals = kind === "streaming" ? originalsQuery.data : undefined;
+
   // Everything as { day -> tiles }, filtered.
   const days = useMemo<Record<string, Tile[]> | undefined>(() => {
-    if (wts) {
-      const out: Record<string, Tile[]> = {};
-      for (const e of wts.entries) {
-        const type = releaseTypeOn(e);
-        if (filter && type !== filter) continue;
-        const platform = type === "svod" ? e.details?.svodPlatform : e.details?.vodPlatform;
-        (out[e.day] ??= []).push({
-          key: `${e.day}|${e.slug}`,
-          title: e.title,
-          // TMDB's poster when we have matched the movie (all the same 2:3 shape); whentostream's picture otherwise.
-          poster: posterOf(e),
-          tmdbId: e.tmdbId,
-          // The line under the title: the service it streams on, or "Rent / buy" (the badge on the poster says the same).
-          note: kind === "streaming" ? (type === "svod" ? (platform ?? "Streaming") : type === "vod" ? "Rent / buy" : undefined) : undefined,
-          via: kind === "streaming" && type ? type : undefined,
-          wts: e,
+    const base = fromSources();
+    // The originals not already on the page (whentostream's or TMDB's day wins), unless only rent / buy is shown.
+    if (base && originals?.length && filter !== "vod") {
+      const shown = new Set(Object.values(base).flatMap((list) => list.map((t) => t.tmdbId)));
+      for (const o of originals) {
+        if (shown.has(o.tmdbId)) continue;
+        const month = MONTH_NAMES[Number(o.date.slice(5, 7)) - 1];
+        (base[o.date] ??= []).push({
+          key: `orig|${o.tmdbId}`,
+          title: o.title,
+          poster: img(o.poster, "w342"),
+          tmdbId: o.tmdbId,
+          // A month alone: the day is not known yet (it sits on the month's last day).
+          note: o.exact ? o.name : `${o.name} · ${month}, day not set`,
+          via: "svod",
+          service: { name: o.name, logo: o.logo },
         });
       }
-      return out;
     }
-    if (tmdb) {
-      const out: Record<string, Tile[]> = {};
-      for (const [day, list] of Object.entries(tmdb.days)) {
-        out[day] = list.map((m) => ({ key: `${day}|${m.id}`, title: m.title ?? "Untitled", poster: img(m.poster_path, "w342"), tmdbId: m.id }));
+    return base;
+
+    // whentostream's month, else (when that site has none) TMDB's.
+    function fromSources(): Record<string, Tile[]> | undefined {
+      if (wts) {
+        const out: Record<string, Tile[]> = {};
+        for (const e of wts.entries) {
+          const type = releaseTypeOn(e);
+          if (filter && type !== filter) continue;
+          const platform = type === "svod" ? e.details?.svodPlatform : e.details?.vodPlatform;
+          (out[e.day] ??= []).push({
+            key: `${e.day}|${e.slug}`,
+            title: e.title,
+            // TMDB's poster when we have matched the movie (all the same 2:3 shape); whentostream's picture otherwise.
+            poster: posterOf(e),
+            tmdbId: e.tmdbId,
+            // The line under the title: the service it streams on, or "Rent / buy" (the badge on the poster says the same).
+            note: kind === "streaming" ? (type === "svod" ? (platform ?? "Streaming") : type === "vod" ? "Rent / buy" : undefined) : undefined,
+            via: kind === "streaming" && type ? type : undefined,
+            service: kind === "streaming" && type === "svod" && platform ? { name: platform, logo: e.svodLogo } : null,
+            wts: e,
+          });
+        }
+        return out;
       }
-      return out;
+      if (tmdb) {
+        const out: Record<string, Tile[]> = {};
+        for (const [day, list] of Object.entries(tmdb.days)) {
+          out[day] = list.map((m) => ({ key: `${day}|${m.id}`, title: m.title ?? "Untitled", poster: img(m.poster_path, "w342"), tmdbId: m.id }));
+        }
+        return out;
+      }
+      return undefined;
     }
-    return undefined;
-  }, [wts, tmdb, filter, kind]);
+  }, [wts, tmdb, filter, kind, originals]);
 
   const go = (next: Partial<CalendarSearch>) =>
     // viewTransition false: these only change what the Calendar shows, so the page-change fade must not play.

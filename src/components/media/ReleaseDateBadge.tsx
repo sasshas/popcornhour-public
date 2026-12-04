@@ -25,13 +25,14 @@ const KIND_NAME: Record<ReleaseKind, string> = {
  * The small dark date pill on an Upcoming poster (Library and lists), in the poster's bottom-left corner just above
  * the streaming logos: a gold screen for the digital (home) date, a blue clapperboard for the cinema date (or the
  * words "In cinemas" once it has opened there), and a green TV for a show's first air date. No backdrop blur: it is
- * on every poster.
+ * on every poster. `text` shows words in place of the day (the Originals page: "Dec" for a month alone, "Late 2026").
  */
-export function ReleaseDateBadge({ date, kind }: { date: string; kind: ReleaseKind }) {
+export function ReleaseDateBadge({ date, kind, text }: { date: string | null; kind: ReleaseKind; text?: string }) {
+  const shown = text ?? (date ? shortDate(date) : "");
   return (
     <div
       className="flex items-center gap-1 rounded-full bg-black/70 py-0.5 pl-1.5 pr-2 text-[11px] font-semibold leading-4 text-white ring-1 ring-white/15 whitespace-nowrap"
-      title={`${KIND_NAME[kind]} ${shortDate(date)}`}
+      title={`${KIND_NAME[kind]} ${shown}`}
     >
       {kind === "digital" ? (
         <MonitorPlay className="size-3 text-[var(--gold)]" aria-hidden />
@@ -40,14 +41,14 @@ export function ReleaseDateBadge({ date, kind }: { date: string; kind: ReleaseKi
       ) : (
         <Tv className="size-3 text-emerald-300" aria-hidden />
       )}
-      {kind === "in-cinemas" ? (
+      {kind === "in-cinemas" && !text ? (
         <>
-          In cinemas<span className="sr-only"> since {shortDate(date)}</span>
+          In cinemas<span className="sr-only"> since {shown}</span>
         </>
       ) : (
         <>
           <span className="sr-only">{KIND_NAME[kind]} </span>
-          {shortDate(date)}
+          {shown}
         </>
       )}
     </div>

@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Film, Tv } from "lucide-react";
+import { Film, Heart, Tv } from "lucide-react";
+import { useLibraryStatus } from "@/hooks/use-library-status";
 import { img, titleOf, yearOf, type MediaItem } from "@/lib/tmdb";
 import { PosterBadges } from "./PosterBadges";
 import { useShowTitles } from "@/hooks/use-show-titles";
@@ -9,7 +11,24 @@ import { markHeroPoster, rememberPeek } from "@/lib/peek";
  * size "fill" is for grids: the card takes the whole width of its cell instead of a fixed rail width.
  * `note` is an extra line under the year (a person's page: the character played, or the job).
  */
-export function PosterCard({ item, size = "md", note }: { item: MediaItem; size?: "sm" | "md" | "lg" | "fill"; note?: string }) {
+export function PosterCard({
+  item,
+  size = "md",
+  note,
+  bottomLeft,
+  libraryLook = false,
+}: {
+  item: MediaItem;
+  size?: "sm" | "md" | "lg" | "fill";
+  note?: string;
+  /** A small pill for the poster's bottom left corner, above the streaming logos (the Originals page's dates). */
+  bottomLeft?: ReactNode;
+  /**
+   * The Library's poster look (the Originals page and Home's Streaming originals row): no film / TV icon in the bottom
+   * right corner, but the gold heart there on your favourites.
+   */
+  libraryLook?: boolean;
+}) {
   const mediaType = item.media_type ?? (item.first_air_date || item.name ? "tv" : "movie");
   const showTitles = useShowTitles("home"); // Settings > Appearance (people always keep their names)
   if (mediaType === "person") {
@@ -51,11 +70,15 @@ export function PosterCard({ item, size = "md", note }: { item: MediaItem; size?
             {mediaType === "tv" ? <Tv className="size-8" /> : <Film className="size-8" />}
           </div>
         )}
-        <div className="absolute bottom-2 right-2 rounded-full bg-background/90 p-1 text-muted-foreground">
-          {mediaType === "tv" ? <Tv className="size-3" /> : <Film className="size-3" />}
-        </div>
+        {libraryLook ? (
+          <FavoriteHeart mediaType={mediaType} tmdbId={item.id} />
+        ) : (
+          <div className="absolute bottom-2 right-2 rounded-full bg-background/90 p-1 text-muted-foreground">
+            {mediaType === "tv" ? <Tv className="size-3" /> : <Film className="size-3" />}
+          </div>
+        )}
       </div>
-      <PosterBadges mediaType={mediaType} tmdbId={item.id} score={item.vote_average} />
+      <PosterBadges mediaType={mediaType} tmdbId={item.id} score={item.vote_average} bottomLeft={bottomLeft} />
       </div>
       <div className="mt-2 px-0.5">
         {showTitles && <p className="text-sm font-medium line-clamp-1">{titleOf(item)}</p>}
@@ -64,5 +87,16 @@ export function PosterCard({ item, size = "md", note }: { item: MediaItem; size?
         {note && <p className="text-xs text-muted-foreground/80 line-clamp-1" title={note}>{note}</p>}
       </div>
     </Link>
+  );
+}
+
+/** The Library's favourite heart, in a poster's bottom right corner (nothing when it is not a favourite). */
+function FavoriteHeart({ mediaType, tmdbId }: { mediaType: string; tmdbId: number }) {
+  const { favorite } = useLibraryStatus()(mediaType, tmdbId);
+  if (!favorite) return null;
+  return (
+    <div className="absolute bottom-2 right-2 size-7 grid place-items-center rounded-full bg-background/90 text-[var(--gold)]">
+      <Heart className="size-3.5 fill-current" />
+    </div>
   );
 }

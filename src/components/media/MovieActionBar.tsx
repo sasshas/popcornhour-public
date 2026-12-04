@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -51,11 +51,19 @@ const SHOW_STATUSES = [
   { value: "dropped", label: "Dropped", icon: Ban },
 ] as const;
 
+const noSubscribe = () => () => {};
+
 /** The buttons under a movie's or show's title: Watchlist, Watched (or a show's status), and the round ones. */
 export function MovieActionBar(props: Props) {
   const mediaType = props.mediaType ?? "movie";
   const isShow = mediaType === "tv";
-  const { user, loading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  // A page drawn on the server has no buttons yet: the server does not know who is signed in. In the browser the
+  // sign-in check can finish before this page's code has loaded, and drawing the buttons straight away then no longer
+  // matched the server's page (React warned and redrew it). So the first draw in the browser matches the server's,
+  // and the buttons follow right after. Pages opened inside the app are not affected.
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const loading = authLoading || !hydrated;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const fetchItem = useServerFn(getLibraryItem);

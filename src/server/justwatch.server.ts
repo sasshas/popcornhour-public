@@ -149,6 +149,31 @@ async function tmdbProviders(country: string): Promise<Map<string, JwProvider>> 
   return new Map(list.map((p) => [norm(p.provider_name), p]));
 }
 
+/**
+ * A service's TMDB logo by the name another site uses for it ("Prime Video", "MGM+", "Apple TV+"), in a country's
+ * list: the same name, or one that contains the other ("Prime Video" in "Amazon Prime Video"), most prominent first.
+ * Null when none fits. For the Calendar's posters, whose services come from whentostream by name.
+ */
+export async function serviceLogoByName(names: string[], country = "US"): Promise<Map<string, string | null>> {
+  const list = await tmdbProviders(country);
+  const ranked = [...list.entries()].sort(
+    (a, b) => (a[1].display_priority ?? 999) - (b[1].display_priority ?? 999),
+  );
+  const out = new Map<string, string | null>();
+  for (const name of new Set(names)) {
+    const want = norm(name);
+    const bare = want.replace(/plus$/, ""); // "appletvplus" -> "appletv" (TMDB renamed it Apple TV)
+    if (!want) continue;
+    const hit =
+      list.get(want) ??
+      list.get(bare) ??
+      ranked.find(([k]) => k.includes(want) || (bare.length >= 4 && k.includes(bare)))?.[1] ??
+      null;
+    out.set(name, hit?.logo_path ?? null);
+  }
+  return out;
+}
+
 const KIND: Record<string, keyof JwRegion> = {
   FLATRATE: "flatrate",
   FLATRATE_AND_BUY: "flatrate",

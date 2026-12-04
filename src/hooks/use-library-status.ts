@@ -3,11 +3,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { listLibrary } from "@/lib/library.functions";
 import { useAuth } from "@/hooks/use-auth";
 
-/** `watching`: a show marked Watching (the TV Watching pill). Movies never set it. */
-export type LibStatus = { watched: boolean; watching: boolean; watchlist: boolean };
+/** `watching`: a show marked Watching (the TV Watching pill). Movies never set it. `favorite`: the Favourite heart. */
+export type LibStatus = { watched: boolean; watching: boolean; watchlist: boolean; favorite: boolean };
 type LibraryRows = Awaited<ReturnType<typeof listLibrary>>;
 
-const NOT_IN_LIBRARY: LibStatus = { watched: false, watching: false, watchlist: false };
+const NOT_IN_LIBRARY: LibStatus = { watched: false, watching: false, watchlist: false, favorite: false };
 
 // Every poster asks for its own status, so the lookup is built once per fetched library (keyed by the
 // fetched array, which React Query keeps stable until the data really changes) and shared by all of them.
@@ -23,6 +23,7 @@ function lookupFor(rows: LibraryRows): Map<string, LibStatus> {
           watched: r.status === "completed",
           watching: r.media_type === "tv" && r.status === "watching",
           watchlist: r.watchlist === true || r.status === "plan_to_watch",
+          favorite: r.favorite === true,
         },
       ]),
     );

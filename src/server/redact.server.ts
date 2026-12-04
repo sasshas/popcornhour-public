@@ -21,6 +21,8 @@ const SECRET_ENV_VARS = [
   "SESSION_SECRET",
   "APP_PASSWORD",
   "CRON_SECRET",
+  // Not a secret, but personal: an email address should not end up in a log either.
+  "WIKI_CONTACT",
 ] as const;
 
 const REDACTED = "[redacted]";

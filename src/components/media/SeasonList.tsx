@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -40,8 +41,15 @@ import { setSeasonsNewestFirst, useSeasonsNewestFirst, useShowSpecials } from "@
  * started) a bar of how many of its episodes are watched. The arrow beside the heading flips newest-first and
  * oldest-first; Specials always come last, and can be hidden in Settings > Appearance.
  */
+const noSubscribe = () => () => {};
+
 export function SeasonList({ tvId, seasons }: { tvId: number; seasons: Season[] }) {
   const { user } = useAuth();
+  // A page drawn on the server has no bars (it does not know who is signed in). The first draw in the browser matches
+  // that, then the bars follow; drawing them at once, when the sign-in check was already back, no longer matched the
+  // server's page and React redrew it with a warning (seen on a reloaded show page).
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const signedIn = !!user && hydrated;
   const newestFirst = useSeasonsNewestFirst();
   const showSpecials = useShowSpecials();
   const showWatching = useLibraryStatus()("tv", tvId).watching;
@@ -64,7 +72,7 @@ export function SeasonList({ tvId, seasons }: { tvId: number; seasons: Season[] 
     enabled: !!user && seasonNumbers.length > 0,
     staleTime: 1000 * 60 * 60,
   });
-  const remaining = runtimes && progress ? minutesLeft(runtimes, progress) : null;
+  const remaining = signedIn && runtimes && progress ? minutesLeft(runtimes, progress) : null;
 
   const regular = seasons.filter((s) => s.season_number > 0).sort((a, b) => a.season_number - b.season_number);
   if (newestFirst) regular.reverse();
@@ -105,7 +113,7 @@ export function SeasonList({ tvId, seasons }: { tvId: number; seasons: Season[] 
           const meta = [year, eps].filter(Boolean).join(" · ");
           // The bar only once a season has started and only for a signed-in user. Its place is kept while the
           // counts load, with the number left off, so the card does not grow.
-          const started = !!user && !!s.episode_count && !!s.air_date && s.air_date <= today;
+          const started = signedIn && !!s.episode_count && !!s.air_date && s.air_date <= today;
           const watched = Math.min(watchedBySeason.get(s.season_number) ?? 0, s.episode_count);
           const pct = started ? (watched / s.episode_count) * 100 : 0;
           const done = started && watched >= s.episode_count;

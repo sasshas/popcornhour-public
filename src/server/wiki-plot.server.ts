@@ -1,4 +1,5 @@
 import { getCachedEntry, setCachedMany } from "./tmdb-cache.server.ts";
+import { wikiHeaders } from "./wiki-agent.server.ts";
 
 /**
  * A movie's full plot from English Wikipedia, for the "Full plot" popup on a movie page.
@@ -13,13 +14,11 @@ export type WikiPlot = { article: string; url: string; blocks: WikiPlotBlock[] }
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000; // plots rarely change
 const MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // new films often get a plot section in their first weeks
-// Wikimedia asks automated clients to name themselves; kept generic on purpose.
-const HEADERS = { "User-Agent": "Popcornhour/1.0 (self-hosted movie tracker)", Accept: "application/json" };
 // Headings the plot goes under. "Plot" on nearly every film; the others on a few.
 const PLOT_HEADING = /^(plot|plot summary|synopsis|story|storyline|summary)$/i;
 
 async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(url, { headers: wikiHeaders(), signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
   return (await res.json()) as T;
 }

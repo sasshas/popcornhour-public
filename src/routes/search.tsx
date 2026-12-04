@@ -1,9 +1,9 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { searchMulti } from "@/lib/tmdb.functions";
 import { PosterCard } from "@/components/media/PosterCard";
-import { Search as SearchIcon } from "lucide-react";
+import { Clapperboard, Search as SearchIcon } from "lucide-react";
 
 // The search is kept in the address (?q=), so Back from a result comes back to the same search, with the results
 // drawn at once from the Query cache (and the scroll place restored). The Search tab opens a new, empty search.
@@ -40,9 +40,20 @@ function SearchPage() {
   return (
     // No phone top bar on Search: the page starts at the top, clear of the notch.
     <div className="px-4 md:px-10 pt-[max(1rem,env(safe-area-inset-top))] pb-6 md:py-10 space-y-6">
-      <div>
-        <h1 className="text-3xl md:text-4xl font-bold tracking-tight">Search</h1>
-        <p className="text-muted-foreground text-sm mt-1">Movies, TV shows, and people</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-3xl md:text-4xl font-bold tracking-tight">Search</h1>
+          <p className="text-muted-foreground text-sm mt-1">Movies, TV shows, and people</p>
+        </div>
+        {/* Every streaming service's own films (src/routes/originals.$service.tsx). */}
+        <Link
+          to="/originals/$service"
+          params={{ service: "netflix" }}
+          className="mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium hover:border-primary/50"
+        >
+          <Clapperboard className="size-3.5 text-primary" />
+          Streaming originals
+        </Link>
       </div>
       <label className="relative block max-w-2xl">
         <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 size-5 text-muted-foreground" />
